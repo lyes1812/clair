@@ -305,12 +305,13 @@ export const GLOSSARY_DONNEES: GlossaryEntry[] = [
   },
   {
     id: DONNEES_TERMS.bdese,
-    term: "BDESE : aperçu du catalogue de chapitres",
+    term: "BDESE : dossier de préparation par société",
     family: FAMILY,
     definition: [
-      "La base de données économiques, sociales et environnementales n'existe pas encore dans Clair. L'aperçu présente un catalogue de huit chapitres (00 à 07), listés par leur seul numéro et leur nom, et deux outils : la saisie de la BDESE et le gestionnaire de fichiers.",
-      "Ni nombre d'indicateurs, ni contenu, ni obligation n'en sont déduits : la présence de ces cartes ne valide aucune obligation légale.",
-      "L'intitulé du chapitre 07 est abrégé : son intitulé complet n'est pas lisible dans la source consultée ; il reste à confirmer d'après le texte officiel de la BDESE.",
+      "Dossier annuel de travail de la société sélectionnée. Les onze rubriques incluent les documents, les dix thèmes économiques, sociaux et environnementaux ; les lignes saisies portent leur année, valeur, unité, statut et source.",
+      "Le régime applicable est renseigné explicitement (accord, contenu supplétif de 50 à 299 salariés, ou 300 salariés et plus). La population des indicateurs RH de Clair ne détermine pas l'effectif réglementaire.",
+      "Les données observées, saisies et les perspectives sont distinguées sur l'horizon N-2 à N+3. Une information manquante reste n.d. Les documents sont identifiés par des références, sans dépôt de pièces jointes dans ce dossier.",
+      "La grille de travail et ses exports ne constituent ni une attestation de conformité, ni une validation de l'exhaustivité réglementaire. Sources : Service Public F32193 et Code du travail R2312-8 à R2312-10.",
     ].join("\n\n"),
   },
 ];

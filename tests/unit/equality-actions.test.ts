@@ -1,0 +1,20 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { emptyEquality, newEqualityCampaign, type EqualitySettings } from '@/lib/reporting/equality';
+import { emptyCalculationInput } from '@/lib/reporting/equality-calculation';
+const company='90000000-0000-4000-8000-000000000003';const campaignId='90000000-0000-4000-8000-000000000004';
+const m=vi.hoisted(()=>({require:vi.fn(),load:vi.fn(),save:vi.fn(),redirect:vi.fn(),revalidate:vi.fn()}));
+vi.mock('@/lib/workspace',()=>({requireWorkspace:(...args:unknown[])=>m.require(...args)}));
+vi.mock('@/lib/reporting/company-document-store',()=>({CompanyDocumentError:class extends Error{},loadCompanyDocument:(...args:unknown[])=>m.load(...args),saveCompanyDocument:(...args:unknown[])=>m.save(...args)}));
+vi.mock('next/navigation',()=>({redirect:(url:string)=>{m.redirect(url);throw new Error('REDIRECT');}}));
+vi.mock('next/cache',()=>({revalidatePath:(...args:unknown[])=>m.revalidate(...args)}));
+import { saveEqualityAction } from '@/app/e/[slug]/studio-rh/reporting-social/equality-actions';
+const form=()=>{const f=new FormData();for(const [k,v]of Object.entries({from:'2025-01',to:'2025-12',regime:'50-250',status:'preparing'}))f.set(k,v);return f;};
+beforeEach(()=>{vi.clearAllMocks();m.require.mockResolvedValue({workspace:{id:'fictif',company:{id:company}},session:{user:{id:'acteur-fictif'}}});m.load.mockResolvedValue(emptyEquality());m.save.mockResolvedValue(1);});
+describe('Index : mutation explicitement rattachée au dossier affiché',()=>{
+ it('exige le rôle éditeur avant tout accès au dossier',async()=>{m.require.mockRejectedValue(new Error('refus lecteur'));await expect(saveEqualityAction('fictif',company,0,null,undefined,form())).rejects.toThrow('refus lecteur');expect(m.require).toHaveBeenCalledWith('fictif','editor');expect(m.load).not.toHaveBeenCalled();});
+ it('refuse la société affichée devenue étrangère sans lire ni écrire',async()=>{expect(await saveEqualityAction('fictif','90000000-0000-4000-8000-000000000099',0,null,undefined,form())).toHaveProperty('error');expect(m.load).not.toHaveBeenCalled();expect(m.save).not.toHaveBeenCalled();});
+ it('refuse une révision périmée et un identifiant absent de cette société',async()=>{m.load.mockResolvedValue({...emptyEquality(),revision:2});expect(await saveEqualityAction('fictif',company,1,null,undefined,form())).toHaveProperty('error');m.load.mockResolvedValue(emptyEquality());expect(await saveEqualityAction('fictif',company,0,campaignId,undefined,form())).toHaveProperty('error');expect(m.save).not.toHaveBeenCalled();});
+ it('crée une période vide, puis redirige avec la société explicite',async()=>{await expect(saveEqualityAction('fictif',company,0,null,undefined,form())).rejects.toThrow('REDIRECT');expect(m.save).toHaveBeenCalledOnce();expect(m.redirect.mock.calls[0][0]).toContain(`societe=${company}`);const next=m.save.mock.calls[0][4] as EqualitySettings;expect(next.campaigns[0].calculation).toBeNull();expect(next.campaigns[0].score).toBeNull();});
+ it('ne réapplique pas des compléments enregistrés à une autre période',async()=>{const c=newEqualityCampaign(campaignId,'2025-01','2025-12','50-250');c.calculation=emptyCalculationInput('50-250');m.load.mockResolvedValue({...emptyEquality(),campaigns:[c]});const f=form();f.set('from','2026-01');f.set('to','2026-12');expect((await saveEqualityAction('fictif',company,0,campaignId,undefined,f))?.error).toMatch(/réinitialise/);expect(m.save).not.toHaveBeenCalled();});
+ it('ne change pas le périmètre d’un résultat externe documenté en silence',async()=>{const c=newEqualityCampaign(campaignId,'2025-01','2025-12','50-250');c.score=85;c.scoreSource='Justificatif fictif';m.load.mockResolvedValue({...emptyEquality(),campaigns:[c]});const f=form();f.set('regime','over-250');expect((await saveEqualityAction('fictif',company,0,campaignId,undefined,f))?.error).toMatch(/résultats/);expect(m.save).not.toHaveBeenCalled();});
+});

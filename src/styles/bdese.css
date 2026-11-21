@@ -1,0 +1,64 @@
+@import "./rh-document-print.css";
+.bdese-page,.bdese-dossier { display:grid; gap:20px; min-width:0; }
+.bdese-dossier > header { align-items:start; }
+.bdese-dossier > .filters { flex-wrap:wrap; }
+.bdese-dossier > .filters .field-row { min-width:0; max-width:100%; }
+.bdese-dossier > .filters .select { max-width:100%; width:min(400px,100%); }
+.bdese-dossier h2 { font-size:var(--clair-type-section,24px); }
+.bdese-scope,.bdese-section { padding:20px; display:grid; gap:16px; min-width:0; }
+.bdese-horizon { display:flex; flex-wrap:wrap; gap:8px; }
+.bdese-counts { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin:0; }
+.bdese-counts > div { border:1px solid var(--line); border-radius:var(--clair-radius-card); padding:16px; }
+.bdese-counts dd { margin:10px 0 0; font-size:28px; font-weight:600; font-variant-numeric:tabular-nums; }
+.bdese-work-section { display:grid; grid-template-columns:minmax(180px,240px) minmax(0,1fr); gap:20px; align-items:start; }
+.bdese-chapter-nav { display:grid; gap:6px; min-width:0; }
+.bdese-chapter-nav a { display:grid; grid-template-columns:24px minmax(0,1fr); gap:3px 8px; border:1px solid var(--line); border-radius:8px; padding:12px; color:inherit; text-decoration:none; min-width:0; }
+.bdese-chapter-nav a > span { grid-row:span 2; color:var(--muted); font-size:12px; }
+.bdese-chapter-nav a > strong { font-size:13px; font-weight:500; }
+.bdese-chapter-nav a > small { color:var(--muted); }
+.bdese-chapter-nav a[aria-current=page] { border-color:var(--blue); color:var(--blue); background:var(--blue-soft,#f2f5ff); }
+.bdese-chapter-nav a:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+.bdese-table-wrap { width:100%; overflow-x:auto; }
+.bdese-table { min-width:720px; width:100%; border-collapse:collapse; }
+.bdese-table :is(th,td) { padding:12px; text-align:left; vertical-align:top; border-bottom:1px solid var(--line); overflow-wrap:anywhere; white-space:normal; }
+.bdese-table th { font-weight:500; }
+.bdese-table td { max-width:280px; }
+.bdese-table small { display:block; margin-top:6px; }
+.bdese-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin-top:16px; }
+.bdese-form .bdese-span,.bdese-form-footer { grid-column:1/-1; }
+.bdese-form label > span { font-size:var(--clair-type-form-label,13px); font-weight:500; }
+.bdese-form .input,.bdese-form .select { width:100%; min-width:0; min-height:44px; }
+.bdese-form textarea { font:inherit; resize:vertical; padding:10px; line-height:1.5; }
+.bdese-form-footer { display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
+.bdese-form-footer > :is(.error,[role=status]) { flex-basis:100%; }
+.bdese-delete { margin-top:16px; }
+.bdese-add > summary,.bdese-scope summary,.bdese-table summary { cursor:pointer; min-height:44px; display:flex; align-items:center; }
+.bdese-table details[open] { min-width:400px; }
+.bdese-clair-data .rs-report { margin-top:20px; }
+.bdese-print-only,.bdese-print-definition { display:none; }
+@media(max-width:900px) {
+ .bdese-work-section { grid-template-columns:minmax(0,1fr); }
+ .bdese-chapter-nav { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:600px) {
+ .bdese-counts { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .bdese-dossier > .filters .field-row { flex:1 1 100%; }
+ .bdese-chapter-nav { display:none; }
+ .bdese-form { grid-template-columns:minmax(0,1fr); }
+ .bdese-scope,.bdese-section { padding:16px; }
+ .bdese-dossier .actions { flex-wrap:wrap; }
+ .bdese-dossier :is(button,.btn,select) { min-height:44px; }
+}
+@media print {
+ .bdese-screen-only,.bdese-work-section { display:none!important; }
+ .bdese-print-only,.bdese-print-definition { display:block!important; }
+ .bdese-print-only > section { margin-top:18px; break-inside:auto; }
+ .bdese-print-only h4 { break-after:avoid; }
+ .bdese-table { min-width:0; font-size:9px; }
+ .bdese-table :is(th,td) { padding:5px; max-width:none; }
+ .bdese-table-wrap { overflow:visible; }
+ .bdese-counts { grid-template-columns:repeat(4,minmax(0,1fr)); }
+ .bdese-counts dd { font-size:18px; }
+ .bdese-dossier .panel { border:0; }
+ .bdese-clair-data .rs-period-controls,.bdese-clair-data .rs-print { display:none!important; }
+}

@@ -1,0 +1,21 @@
+import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import { afterAll,beforeAll,describe,expect,it } from 'vitest';
+import { db,pool } from '@/db/client';
+import { organization,workspaceEvent,workspaceSetting } from '@/db/schema';
+import { withCompanyScope,withWorkspace } from '@/db/workspace-scope';
+import { createCompany,listCompanies } from '@/lib/companies';
+import { CompanyDocumentError,loadCompanyDocument,saveCompanyDocument } from '@/lib/reporting/company-document-store';
+import { EQUALITY_KEY,emptyEquality,newEqualityCampaign,parseEquality } from '@/lib/reporting/equality';
+const W=`test-company-doc-${randomUUID()}`;let A:string,B:string;const actor=null as unknown as string;
+const scoped=<T>(id:string,fn:()=>Promise<T>)=>withCompanyScope(W,id,fn);
+const load=()=>loadCompanyDocument(W,EQUALITY_KEY,parseEquality,emptyEquality);
+beforeAll(async()=>{await db.insert(organization).values({id:W,name:'Dossiers fictifs',slug:W,createdAt:new Date()});A=(await listCompanies(W))[0].id;B=(await createCompany(W,actor,{name:'Dossiers fictifs B'})).id;});
+afterAll(async()=>{await db.delete(organization).where(eq(organization.id,W));await pool.end();});
+describe('dossiers sourcés : isolation société, révisions et journal minimal',()=>{
+ it('part d’un dossier vide dans chaque société',async()=>{expect(await scoped(A,load)).toEqual(emptyEquality());expect(await scoped(B,load)).toEqual(emptyEquality());});
+ it('enregistre A sans alimenter B, avec une révision explicite',async()=>{const c=newEqualityCampaign(randomUUID(),'2025-01','2025-12','50-250');c.scoreSource='FICTIF_REFERENCE_NON_JOURNALISEE';const next={...emptyEquality(),campaigns:[c]};expect(await scoped(A,()=>saveCompanyDocument(W,actor,EQUALITY_KEY,0,next,parseEquality,{operation:'campaign-created',itemCount:1}))).toBe(1);expect((await scoped(A,load)).campaigns).toHaveLength(1);expect(await scoped(B,load)).toEqual(emptyEquality());const events=await scoped(A,()=>withWorkspace(W,tx=>tx.select({detail:workspaceEvent.detail}).from(workspaceEvent).where(eq(workspaceEvent.kind,'setting.changed'))));expect(JSON.stringify(events)).not.toContain('FICTIF_REFERENCE_NON_JOURNALISEE');expect(events[0].detail).toMatchObject({key:EQUALITY_KEY,revision:1,itemCount:1});});
+ it('refuse un formulaire périmé et protège la première création concurrente',async()=>{const current=await scoped(A,load);await expect(scoped(A,()=>saveCompanyDocument(W,actor,EQUALITY_KEY,0,{...current,revision:0},parseEquality,{operation:'campaign-updated',itemCount:1}))).rejects.toBeInstanceOf(CompanyDocumentError);const initial=emptyEquality();const results=await Promise.allSettled([1,2].map(()=>scoped(B,()=>saveCompanyDocument(W,actor,EQUALITY_KEY,0,initial,parseEquality,{operation:'campaign-created',itemCount:0}))));expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1);expect(results.filter(r=>r.status==='rejected')).toHaveLength(1);});
+ it('ne remplace jamais un contenu de version inconnue par un vide',async()=>{await scoped(B,()=>withWorkspace(W,tx=>tx.update(workspaceSetting).set({value:{version:99,revision:1,marker:'fictif'}}).where(eq(workspaceSetting.key,EQUALITY_KEY))));await expect(scoped(B,load)).rejects.toBeInstanceOf(CompanyDocumentError);await expect(scoped(B,()=>saveCompanyDocument(W,actor,EQUALITY_KEY,1,{...emptyEquality(),revision:1},parseEquality,{operation:'campaign-updated',itemCount:0}))).rejects.toBeInstanceOf(CompanyDocumentError);const rows=await scoped(B,()=>withWorkspace(W,tx=>tx.select({value:workspaceSetting.value}).from(workspaceSetting).where(eq(workspaceSetting.key,EQUALITY_KEY))));expect(rows[0].value).toEqual({version:99,revision:1,marker:'fictif'});});
+ it('refuse une clé étrangère au registre avant toute lecture',async()=>{await expect(loadCompanyDocument(W,'source.rh.mode' as never,parseEquality,emptyEquality)).rejects.toBeInstanceOf(CompanyDocumentError);});
+});

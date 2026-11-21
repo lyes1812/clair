@@ -1,0 +1,53 @@
+@import "./rh-document-print.css";
+.payroll-book { display: grid; gap: 18px; min-width: 0; }
+.book-heading, .book-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.book-heading h2 { margin: 0 0 4px; }
+.book-company, .book-context { margin: 0; color: var(--muted); font-size: var(--clair-type-form); }
+.book-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.book-filters { align-items: end; flex-wrap: wrap; }
+.book-filters .field-row { min-width: 150px; max-width: 100%; }
+.book-filters .select, .book-filters input { width: 100%; max-width: 340px; }
+.book-search { flex: 1; }
+.book-vigilance { border: 1px solid var(--line); border-radius: var(--clair-radius-card); padding: 12px 16px; }
+.book-vigilance summary, .book-method summary { cursor: pointer; font-weight: 600; }
+.book-vigilance > div { margin-top: 10px; color: var(--muted); font-size: var(--clair-type-form); }
+.book-panel { padding: 20px; min-width: 0; }
+.book-panel h3 { margin: 0; font-size: 18px; }
+.book-section-heading { margin-bottom: 16px; }
+.book-counts { margin: 0; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }
+.book-counts > div { border: 1px solid var(--line); border-radius: var(--clair-radius-card); padding: 16px; }
+.book-counts dd { font-variant-numeric: tabular-nums; margin: 8px 0 0; font-size: 25px; font-weight: 650; }
+.book-scroll { max-width: 100%; overflow-x: auto; }
+.book-table { min-width: 920px; }
+.book-table td, .book-table th { vertical-align: top; }
+.book-sub { display: block; margin-top: 5px; color: var(--muted); font-size: var(--clair-type-form); font-weight: 400; }
+.book-source summary { cursor: pointer; white-space: nowrap; }
+.book-source > div { font-size: var(--clair-type-form); min-width: 190px; overflow-wrap: anywhere; }
+.book-pagination { display: flex; align-items: center; gap: 16px; justify-content: flex-end; margin-top: 16px; }
+.book-foot { margin: 12px 0 0; }
+.book-method dl { display: grid; gap: 14px; margin-top: 16px; }
+.book-method dt { font-weight: 600; }
+.book-method dd { margin: 5px 0 0; color: var(--muted); }
+.book-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 700px) {
+  .book-counts { grid-template-columns: 1fr; gap: 10px; }
+  .book-counts > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .book-counts dd { margin: 0; }
+  .book-filters .field-row { width: 100%; min-width: 0; }
+  .book-filters .select, .book-filters input { max-width: none; min-height: 44px; }
+  .book-actions .btn, .book-pagination .btn { min-height: 44px; }
+  .book-panel { padding: 16px; }
+}
+@media print {
+  .book-filters, .book-actions, .book-pagination { display: none !important; }
+  .book-print-view .book-heading h1 { font-size: 24px; }
+  .book-panel, .book-vigilance { padding: 10px 0; border: none; box-shadow: none; }
+  .book-scroll { overflow: visible; }
+  .book-table { min-width: 0; table-layout: fixed; font-size: 8px; }
+  .book-table td, .book-table th { overflow-wrap: anywhere; padding: 5px; }
+  .book-table tr { break-inside: avoid; }
+  .book-table thead { display: table-header-group; }
+  .book-source summary { white-space: normal; }
+  .book-context, .book-company { color: #222; }
+  .book-vigilance > div, .book-method dd { color: #222; }
+}

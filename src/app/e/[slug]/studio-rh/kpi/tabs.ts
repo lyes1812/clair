@@ -6,9 +6,9 @@ export const KPI_VUES = [
   { key: "absenteisme", label: "Absentéisme" },
   { key: "effectifs", label: "Effectifs mensuels" },
   { key: "suivi", label: "Suivi des effectifs" },
-  { key: "pyramide", label: "Pyramide", soon: true },
+  { key: "pyramide", label: "Pyramide", soon: false },
   { key: "salaires", label: "Analyse des salaires" },
-  { key: "livre", label: "Livre de paie", soon: true },
+  { key: "livre", label: "Livre de paie", soon: false },
   { key: "publisher", label: "Publisher" },
 ] as const;
 export type KpiVue = (typeof KPI_VUES)[number]["key"];

@@ -10,6 +10,7 @@ export type SalaryAnalysisData = {
   ctx: KpiContext;
   month: string;
   months: string[];
+  closedMonths: string[];
   payroll: PayrollItemsModel;
   notices: string[];
   rubricKey: string;
@@ -48,7 +49,7 @@ export async function loadSalaryAnalysis(slug: string, sp: SalaryAnalysisSearch)
     && (source !== "payfit" || explicitlyClosed.has(m)));
   const month = sp.mois !== undefined ? monthParameter : closed.at(-1) ?? "";
   const unavailable = (reason: string): SalaryAnalysisData => ({
-    ctx, month, months, payroll: payrollItemsUnavailable(source, month, reason), notices, rubricKey,
+    ctx, month, months, closedMonths: closed, payroll: payrollItemsUnavailable(source, month, reason), notices, rubricKey,
   });
 
   if (!source) return unavailable("Aucune source RH retenue. Connecte PayFit ou applique des DSN dans Données.");
@@ -68,9 +69,9 @@ export async function loadSalaryAnalysis(slug: string, sp: SalaryAnalysisSearch)
       syncId: exploration?.read?.syncId ?? context.read?.syncId ?? null,
       unavailable: context.unavailable,
     });
-    return { ctx, month, months, payroll, notices, rubricKey };
+    return { ctx, month, months, closedMonths: closed, payroll, notices, rubricKey };
   }
   if (!month) return unavailable("Aucun mois DSN clos disponible à la date de référence RH.");
   const payroll = await loadDsnPayrollItems(collab, month);
-  return { ctx, month, months, payroll, notices, rubricKey };
+  return { ctx, month, months, closedMonths: closed, payroll, notices, rubricKey };
 }

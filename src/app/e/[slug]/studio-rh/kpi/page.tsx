@@ -55,13 +55,14 @@ import {
 import { ExportMenu } from "@/components/ExportMenu";
 import { FamilyTabs } from "@/components/FamilyTabs";
 import { GlossaryLink } from "@/components/GlossaryLink";
-import { Prevu, type PrevuLink } from "@/components/Prevu";
 import { EffectifsMensuels } from "./EffectifsMensuels";
 import { PeriodModeFields } from "./PeriodModeFields";
 import { coverageShown, loadCategoryMonths, loadKpiSuivi, suiviColumnOn } from "./suivi-data";
 import { KPI_VUES } from "./tabs";
 import { SalaryAnalysisPage } from "./SalaryAnalysisPage";
 import { PublisherPage } from "./PublisherPage";
+import { PyramidPage } from "./PyramidPage";
+import { PayrollBookPage } from "./PayrollBookPage";
 
 export const dynamic = "force-dynamic";
 
@@ -104,31 +105,11 @@ function paramList(settings: KpiSettings, natures: { codes: string[]; origin: st
   ];
 }
 
-// Entrées de KPI RH pas encore construites : l'état en une phrase, ce qui existe déjà (avec un lien) et ce qui reste à préciser.
-type PrevuVue = "pyramide" | "livre";
-const PREVU_VUES: PrevuVue[] = ["pyramide", "livre"];
-const PREVU: Record<PrevuVue, (studio: string) => { lead: string; existing: PrevuLink[]; open: string[] }> = {
-  pyramide: (studio) => ({
-    lead: "Non disponible avec les données lues : la date de naissance n'est pas lue dans le référentiel Collaborateurs (PayFit et DSN lus), la pyramide des âges ne peut donc pas être construite. L'ancienneté se déduit de la date d'entrée du contrat.",
-    existing: [
-      { href: `${studio}/collaborateurs/fiche`, title: "Collaborateurs › Fiche collaborateur", text: "Contrats, dates d'entrée et de sortie de chaque collaborateur." },
-      { href: `${studio}/kpi?vue=effectifs`, title: "KPI RH › Effectifs mensuels", text: "Effectif et ETP par mois, répartis par catégorie, contrat, établissement ou statut." },
-    ],
-    open: ["Le découpage des tranches d'âge et d'ancienneté.", "La règle d'ancienneté : par contrat ou par personne.", "La source de la date de naissance, absente des lectures PayFit et DSN."],
-  }),
-  livre: (studio) => ({
-    lead: "Non disponible avec les données lues : l'API PayFit ne renvoie les bulletins qu'en PDF, sans rubrique, le livre de paie par collaborateur et par rubrique de bulletin ne peut donc pas être construit.",
-    existing: [
-      { href: `${studio}/masse-salariale?vue=paie-compta`, title: "Masse salariale › Paie & comptabilité", text: "Journal comptable de paie par compte, congés payés dus, rapprochement avec la comptabilité." },
-      { href: `${studio}/masse-salariale?vue=fixe-variable`, title: "Masse salariale › Fixe & variable", text: "Brut par libellé de paie, primes par famille et par mois." },
-    ],
-    open: ["Une source qui fournit les rubriques de bulletin reste à identifier."],
-  }),
-};
-
 export default async function KpiPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Search> }) {
   const { slug } = await params;
   const sp = await searchParams;
+  if (one(sp.vue) === "pyramide") return <PyramidPage slug={slug} search={sp} />;
+  if (one(sp.vue) === "livre") return <PayrollBookPage slug={slug} search={sp} />;
   if (one(sp.vue) === "salaires") return <SalaryAnalysisPage slug={slug} search={sp} />;
   if (one(sp.vue) === "publisher") return <PublisherPage slug={slug} search={sp} />;
   // Chargement commun avec l'export (mêmes paramètres d'adresse, mêmes règles de remplacement d'une valeur invalide).
@@ -280,14 +261,10 @@ export default async function KpiPage({ params, searchParams }: { params: Promis
   const { months: catMonths, keys: catKeys } = await loadCategoryMonths(ctx.input!, w, ctx.collab.workspace.id);
   const tileOn = (id: string) => vue === "suivi" || (vue === "turnover" ? id === "turnover" || id === "headcount-avg" : id === "absenteeism");
   const colOn = (c: string) => suiviColumnOn(vue, c);
-  // Page « Prévu » : aucun chiffre, donc ni limites de la lecture ni paramètres en vigueur à rappeler.
-  const prevu = (PREVU_VUES as string[]).includes(vue);
   return (
-    <KpiHeader ctx={ctx} closedMonth={last} bare={prevu} vigilance={[...covNotices].map(([reason, months]) => <p key={reason} className="notice" data-testid="coverage-notice">{monthRanges(months)} : {reason}</p>)}>
+    <KpiHeader ctx={ctx} closedMonth={last} vigilance={[...covNotices].map(([reason, months]) => <p key={reason} className="notice" data-testid="coverage-notice">{monthRanges(months)} : {reason}</p>)}>
       <FamilyTabs label="Entrées KPI RH" testid="kpi-tabs" current={vue} tabs={KPI_VUES.map((v) => ({ key: v.key, label: v.label, href: v.key === "suivi" ? "?" : `?vue=${v.key}`, soon: "soon" in v ? v.soon : false }))} />
-      {prevu ? (
-        <Prevu title={KPI_VUES.find((x) => x.key === vue)!.label} {...PREVU[vue as PrevuVue](`/e/${slug}/studio-rh`)} />
-      ) : vue === "effectifs" ? (
+      {vue === "effectifs" ? (
         <EffectifsMensuels slug={slug} workspaceId={ctx.collab.workspace.id} kpi={ctx.input} search={{ mesure: one(sp.mesure), axe: one(sp.axe), version: one(sp.version), annee: one(sp.annee) }} />
       ) : (
       <>
@@ -573,7 +550,7 @@ export default async function KpiPage({ params, searchParams }: { params: Promis
       </>
       )}
 
-      {!prevu && <KpiParams slug={slug} params={paramList(ctx.settings, ctx.collab.natures)} />}
+      <KpiParams slug={slug} params={paramList(ctx.settings, ctx.collab.natures)} />
     </KpiHeader>
   );
 }

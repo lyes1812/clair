@@ -1,0 +1,21 @@
+@import "./rh-document-print.css";
+.pyramid-view { display: grid; gap: 20px; min-width: 0; }
+.pyramid-heading, .pyramid-context { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px; }
+.pyramid-heading h2 { margin-bottom: 6px; }
+.pyramid-filters { flex-wrap: wrap; }
+.pyramid-panel, .pyramid-method, .pyramid-complements { padding: 20px; min-width: 0; }
+.pyramid-panel h3 { margin-bottom: 16px; }
+.pyramid-tiles { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.pyramid-tiles small { font-size: var(--clair-type-note); font-weight: 400; }
+.pyramid-export { display: flex; flex-wrap: wrap; gap: 8px; }
+.pyramid-method summary, .pyramid-complements summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
+.pyramid-method dl { margin-top: 14px; display: grid; gap: 12px; }
+.pyramid-method dd { margin: 4px 0 0; color: var(--muted); }
+.pyramid-edit-form { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: end; gap: 12px; margin-top: 16px; }
+.pyramid-edit-form .btn { justify-self: start; }
+.pyramid-edit-form :is(.error,[role="status"],.pyramid-wide) { grid-column: 1/-1; }
+.pyramid-complements > .desc { margin-top: 10px; }
+.pyramid-csv { margin-top: 20px; }
+.pyramid-csv textarea { width: 100%; resize: vertical; font: inherit; }
+@media(max-width:760px) { .pyramid-tiles { grid-template-columns: minmax(0,1fr); } .pyramid-edit-form { grid-template-columns:minmax(0,1fr); } .pyramid-filters :is(select,button), .pyramid-edit-form :is(input,select,button) { min-height: 44px; } .pyramid-panel,.pyramid-method,.pyramid-complements { padding: 16px; } }
+@media print { .pyramid-filters,.pyramid-export,.pyramid-complements { display:none !important; } .pyramid-method { display:block; } .pyramid-panel { break-inside:avoid; } }

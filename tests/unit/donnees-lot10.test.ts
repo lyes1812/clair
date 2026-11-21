@@ -41,6 +41,7 @@ const ZONE_FILES = [
   "src/app/e/[slug]/membres/page.tsx",
   "src/app/e/[slug]/membres/Forms.tsx",
   "src/app/e/[slug]/studio-rh/reporting-social/page.tsx",
+  "src/app/e/[slug]/studio-rh/reporting-social/BdeseView.tsx",
 ];
 
 describe("Glossaire « Données » : entrées déplacées depuis les écrans", () => {
@@ -120,8 +121,8 @@ describe("Glossaire « Données » : entrées déplacées depuis les écrans", (
       [DONNEES_TERMS.profils, "Éditeur : lance les lectures des sources, dépose les fichiers et saisit les hypothèses."],
       [DONNEES_TERMS.invitation, "Il expire au bout de 7 jours"],
       [DONNEES_TERMS.journal, "Les 30 derniers événements"],
-      [DONNEES_TERMS.bdese, "ne valide aucune obligation légale"],
-      [DONNEES_TERMS.bdese, "chapitre 07 est abrégé"],
+      [DONNEES_TERMS.bdese, "ne constituent ni une attestation de conformité"],
+      [DONNEES_TERMS.bdese, "sur l'horizon N-2 à N+3"],
     ];
     for (const [id, phrase] of repere) expect(glossaryEntry(id)!.definition, `${id} : ${phrase}`).toContain(phrase);
   });
@@ -236,8 +237,8 @@ describe("Données : écrans sans narratif, avec renvoi au glossaire", () => {
   });
 
   it("titres suivis d'un « ? » : l'identifiant qui nomme une section ne porte que le titre, jamais le lien", () => {
-    const rs = read("src/app/e/[slug]/studio-rh/reporting-social/page.tsx");
-    expect(rs).toContain('<span id="rs-chapitres">Chapitres</span><GlossaryLink');
+    const rs = read("src/app/e/[slug]/studio-rh/reporting-social/BdeseView.tsx");
+    expect(rs).toContain('<span id="rs-chapitres">BDESE · {dossier.year}</span><GlossaryLink');
     expect(rs).not.toContain('<h2 id="rs-chapitres">');
     // Les trois extraits de la page d'une lecture renvoient à la même entrée du glossaire.
     const sync = read("src/app/e/[slug]/donnees/synchro/[id]/page.tsx");

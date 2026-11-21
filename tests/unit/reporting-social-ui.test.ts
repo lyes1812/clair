@@ -121,19 +121,20 @@ describe("Reporting social — présentation des agrégats fictifs", () => {
     expect(value).not.toContain('data-money-cents=');
   });
 
-  it("le rapport est l’entrée par défaut et les deux entrées réglementaires restent prévues avec leur identifiant", () => {
+  it("le rapport reste par défaut et les dossiers Index/BDESE conservent leurs destinations", () => {
     expect(resolveReportingVue("")).toBe("rapport");
     expect(resolveReportingVue("inconnue")).toBe("rapport");
     expect(REPORTING_VUES).toEqual([
       { key: "rapport", label: "Rapport de synthèse" },
-      { key: "index", label: "Index égalité FH", soon: true },
-      { key: "bdese", label: "BDESE", soon: true },
+      { key: "index", label: "Index égalité FH", soon: false },
+      { key: "bdese", label: "BDESE", soon: false },
     ]);
     const page = readFileSync("src/app/e/[slug]/studio-rh/reporting-social/page.tsx", "utf8");
-    expect(page).toContain('vue === "rapport"');
+    expect(page).toContain("<ReportView report={report}");
     expect(page).toContain('vue === "index"');
-    expect(page).toContain("ne valide aucune obligation légale");
-    expect(page).toContain("Données");
+    expect(page).toContain('vue === "bdese"');
+    expect(page).toContain("<EqualityPage slug={slug} search={sp}");
+    expect(page).toContain("<BdesePage slug={slug} search={sp}");
   });
 
   it("l’impression navigateur utilise le même rapport et conserve les tableaux, raisons, sources et période", () => {
