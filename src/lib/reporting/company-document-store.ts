@@ -2,8 +2,8 @@ import { and, eq, sql } from "drizzle-orm";
 import { workspaceEvent, workspaceSetting } from "@/db/schema";
 import { withWorkspace } from "@/db/workspace-scope";
 
-export type CompanyDocumentKey = "rh.bdese.v1" | "rh.equality.v1";
-const keys: CompanyDocumentKey[] = ["rh.bdese.v1", "rh.equality.v1"];
+export type CompanyDocumentKey = "rh.bdese.v1" | "rh.equality.v1" | "rh.croisee.complements.v1" | "rh.croisee.library.v1" | "rh.croisee.favorites.v1";
+const keys: CompanyDocumentKey[] = ["rh.bdese.v1", "rh.equality.v1", "rh.croisee.complements.v1", "rh.croisee.library.v1", "rh.croisee.favorites.v1"];
 export class CompanyDocumentError extends Error {}
 const checkKey = (key: CompanyDocumentKey) => { if (!keys.includes(key)) throw new CompanyDocumentError("Dossier inconnu."); };
 

@@ -3,7 +3,7 @@ import { BarChart } from "@/components/charts";
 import { GlossaryLink } from "@/components/GlossaryLink";
 import { CROISEE_TERMS } from "@/lib/glossary/croisee";
 import type { AlertSpec, CroiseeChart, CroiseeTable } from "@/lib/viz/croisee";
-import { effectifsModel, type EffectifsBlock, type EffectifsModel, type PrevuItem } from "@/lib/viz/croisee-effectifs";
+import { effectifsModel, type EffectifsBlock, type EffectifsModel } from "@/lib/viz/croisee-effectifs";
 import { capital } from "@/lib/viz/masse";
 import { ChartGuard, GraphFoot, NdState, type Affichage } from "../components";
 import { AlertList } from "./atomes/AlertList";
@@ -11,13 +11,14 @@ import { ModelTable } from "./atomes/ModelTable";
 import { NdNote } from "./atomes/NdNote";
 import { Tuiles } from "./atomes/Tuile";
 import type { CroiseeContext } from "./context";
+import CroiseeComplementPanel from "./CroiseeComplementPanel";
 
 // Chapitre 02 · Effectifs & mouvements. Le composant prend le modèle du chapitre par effectifsModel (un seul calcul par requête, le
 // même que celui des exports) et le rend : cartes, graphiques chacun suivi de son tableau exact, tableaux, n.d. avec leur raison et
 // « Prévu ». Aucun nom ni identifiant : le détail nominatif reste dans Collaborateurs › Mouvements.
 export default async function ChEffectifs({ ctx }: { ctx: CroiseeContext }) {
   const model = await effectifsModel(ctx);
-  return <EffectifsView model={model} slug={ctx.slug} affichage={ctx.affichage} tableauHref={ctx.href({ affichage: "tableau" })} />;
+  return <><EffectifsView model={model} slug={ctx.slug} affichage={ctx.affichage} tableauHref={ctx.href({ affichage: "tableau" })} /><CroiseeComplementPanel ctx={ctx} /></>;
 }
 
 type ViewProps = { model: EffectifsModel; slug: string; affichage: Affichage; tableauHref: string };
@@ -91,6 +92,7 @@ function Block(p: {
   tableauHref: string;
 }) {
   const { b, slug } = p;
+  if (!b.nd.length && !p.charts.length && !p.tables.length && !b.link) return null;
   const chartTables = new Set(p.charts.map((c) => c.tableId));
   const others = p.tables.filter((t) => !chartTables.has(t.id));
   // Plusieurs tableaux dans un même bloc : chacun porte un titre visible (la légende du tableau est réservée aux lecteurs d'écran).
@@ -126,8 +128,6 @@ function Block(p: {
             <ModelTable key={t.id} table={t} slug={slug} />
           ),
         )}
-      {/* Un bloc de graphique garde sa mention « Prévu » dans les deux affichages ; un bloc de tableaux, seulement avec les tableaux. */}
-      {(b.graph || p.showTable) && b.prevu.length > 0 && <PrevuList id={b.id} items={b.prevu} slug={slug} />}
       {p.showTable && b.link && (
         <p className="tile-foot cx-eff-link">
           <a href={b.link.href}>
@@ -158,24 +158,5 @@ function ChartView({ c }: { c: CroiseeChart }) {
         height={280}
       />
     </ChartGuard>
-  );
-}
-
-// Caractéristiques ou indicateurs que Clair ne lit pas : mention « Prévu », chacun avec sa raison ; aucun chiffre.
-function PrevuList({ id, items, slug }: { id: string; items: PrevuItem[]; slug: string }) {
-  return (
-    <div className="cx-eff-prevu" data-testid={`cx-prevu-${id}`}>
-      <p className="cx-prevu-state">
-        <span className="tag">Prévu</span>
-        <GlossaryLink slug={slug} term={CROISEE_TERMS.prevu} label="Prévu" />
-      </p>
-      <ul className="cx-eff-prevu-list">
-        {items.map((x) => (
-          <li key={x.label}>
-            <strong>{x.label}</strong> — {x.reason}
-          </li>
-        ))}
-      </ul>
-    </div>
   );
 }

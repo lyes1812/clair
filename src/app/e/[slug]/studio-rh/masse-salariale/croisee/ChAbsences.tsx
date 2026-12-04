@@ -3,20 +3,21 @@ import { BarChart } from "@/components/charts";
 import { GlossaryLink } from "@/components/GlossaryLink";
 import { CROISEE_TERMS } from "@/lib/glossary/croisee";
 import type { CroiseeChart, CroiseeTable } from "@/lib/viz/croisee";
-import { absencesModel, type AbsencesBlock, type AbsencesModel, type PrevuItem } from "@/lib/viz/croisee-absences";
+import { absencesModel, type AbsencesBlock, type AbsencesModel } from "@/lib/viz/croisee-absences";
 import { capital, hasData } from "@/lib/viz/masse";
 import { GraphFoot, NdState, type Affichage } from "../components";
 import { ModelTable } from "./atomes/ModelTable";
 import { NdNote } from "./atomes/NdNote";
 import { Tuiles } from "./atomes/Tuile";
 import type { CroiseeContext } from "./context";
+import CroiseeComplementPanel from "./CroiseeComplementPanel";
 
 // Chapitre 03 · Absences & congés. Le composant prend le modèle du chapitre par absencesModel (un seul calcul par requête, le même que
 // celui des exports) et le rend : cartes, graphiques chacun suivi de son tableau exact, tableaux par motif, n.d. avec leur raison et
 // « Prévu ». Aucun nom ni identifiant : le détail nominatif reste dans Collaborateurs et KPI RH.
 export default async function ChAbsences({ ctx }: { ctx: CroiseeContext }) {
   const model = await absencesModel(ctx);
-  return <AbsencesView model={model} slug={ctx.slug} affichage={ctx.affichage} tableauHref={ctx.href({ affichage: "tableau" })} />;
+  return <><AbsencesView model={model} slug={ctx.slug} affichage={ctx.affichage} tableauHref={ctx.href({ affichage: "tableau" })} /><CroiseeComplementPanel ctx={ctx} /></>;
 }
 
 type ViewProps = { model: AbsencesModel; slug: string; affichage: Affichage; tableauHref: string };
@@ -88,6 +89,7 @@ function Block(p: {
   tableauHref: string;
 }) {
   const { b, slug } = p;
+  if (!b.nd.length && !p.charts.length && !p.tables.length) return null;
   const chartTables = new Set(p.charts.map((c) => c.tableId));
   const others = p.tables.filter((t) => !chartTables.has(t.id));
   const titleId = `cx-absences-${b.id}-titre`;
@@ -111,7 +113,6 @@ function Block(p: {
         );
       })}
       {p.showTable && others.map((t) => <ModelTable key={t.id} table={t} slug={slug} />)}
-      {p.showTable && b.prevu.length > 0 && <PrevuList items={b.prevu} slug={slug} />}
     </section>
   );
 }
@@ -141,35 +142,5 @@ function ChartView({ c }: { c: CroiseeChart }) {
       toggle={c.mode === "stacked"}
       height={280}
     />
-  );
-}
-
-// Indicateurs que Clair ne calcule pas : mention « Prévu », chacun avec sa raison, sa définition et, s'il y a lieu, l'écran qui s'en
-// approche ; aucun chiffre.
-function PrevuList({ items, slug }: { items: PrevuItem[]; slug: string }) {
-  return (
-    <div className="cx-abs-prevu">
-      <p className="cx-prevu-state">
-        <span className="tag">Prévu</span>
-        <GlossaryLink slug={slug} term={CROISEE_TERMS.prevu} label="Prévu" />
-      </p>
-      <ul className="cx-abs-prevu-list">
-        {items.map((x) => (
-          <li key={x.id} data-testid={`cx-prevu-${x.id}`}>
-            <strong>{x.label}</strong>
-            {x.term && <GlossaryLink slug={slug} term={x.term} label={x.label} />} — {x.reason}
-            {x.link && (
-              <>
-                {" "}
-                <a href={x.link.href}>
-                  {x.link.label}
-                  <span aria-hidden="true"> →</span>
-                </a>
-              </>
-            )}
-          </li>
-        ))}
-      </ul>
-    </div>
   );
 }

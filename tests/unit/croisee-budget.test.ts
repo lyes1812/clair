@@ -1246,8 +1246,8 @@ describe("rendu du chapitre", () => {
     for (const id of ["realise", "budget", "ecart", "atterrissage", "ecart-annuel", "retraite"]) expect(out).toContain(`data-testid="cx-tile-budget-${id}"`);
     for (const id of Object.values(BUDGET_TABLE_IDS)) expect(out).toContain(`data-testid="cx-table-${id}"`);
     for (const id of Object.values(BUDGET_CHART_IDS)) expect(out).toContain(`data-testid="cx-chart-${id}"`);
-    for (const id of ["ecart", "prevision", "atterrissage", "personnes", "prevu"]) expect(out).toContain(`id="cx-budget-${id}"`);
-    for (const id of ["budget-plan", "budget-noria", "budget-integration"]) expect(out).toContain(`data-testid="cx-prevu-${id}"`);
+    for (const id of ["ecart", "prevision", "atterrissage", "personnes"]) expect(out).toContain(`id="cx-budget-${id}"`);
+    for (const id of ["budget-plan", "budget-noria", "budget-integration"]) expect(out).not.toContain(`data-testid="cx-prevu-${id}"`);
     expect(out).toContain("n.d.");
     expect(out).toContain("paie non clôturée à la lecture");
     expect(out).toContain('data-testid="ms-trend-legend"');
@@ -1287,7 +1287,7 @@ describe("rendu du chapitre", () => {
     for (const id of ["ecart", "volume", "cout-moyen", "etp"]) expect(out).toContain(`data-testid="cx-tile-effets-${id}"`);
     for (const id of Object.values(EFFETS_TABLE_IDS)) expect(out).toContain(`data-testid="cx-table-${id}"`);
     for (const id of Object.values(EFFETS_CHART_IDS)) expect(out).toContain(`data-testid="cx-chart-${id}"`);
-    expect(out).toContain('data-testid="cx-prevu-effets-tuilages"');
+    expect(out).not.toContain('data-testid="cx-prevu-effets-tuilages"');
     expect(out).toContain('id="cx-effets-decomposition"');
   });
 });

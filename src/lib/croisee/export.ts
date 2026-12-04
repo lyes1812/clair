@@ -44,6 +44,7 @@ import { effectifsModel } from "@/lib/viz/croisee-effectifs";
 import { fixeVariableModel, SERVICES_DEFAULT_SORT, SERVICES_IDS, servicesModel } from "@/lib/viz/croisee-masse";
 import { paieComptaModel } from "@/lib/viz/croisee-paie";
 import { syntheseModel } from "@/lib/viz/croisee-synthese";
+import { workspaceDisplayName } from "@/lib/workspace";
 
 // Exports de la Masse salariale croisée : Excel du chapitre (« Chiffres clés » des cartes, « À surveiller », une feuille par tableau
 // de l'écran, « Non disponibles », la référence annuelle N-1, puis « Filtres », « Sources » et « Définitions ») et CSV d'un tableau.
@@ -107,13 +108,14 @@ export const CROISEE_EXPORTS: Readonly<Partial<Record<ChapterId, ChapterExport>>
   effets: { model: effetsModel, sorted: false, uses: () => ["journal", "rh"] },
 };
 
-export type ExportLookup = { kind: "ok"; id: ChapterId; entry: ChapterExport } | { kind: "unknown"; reason: string } | { kind: "prevu"; id: ChapterId; reason: string };
+export type ExportLookup = { kind: "ok"; id: ChapterId; entry: ChapterExport } | { kind: "workbook"; id: "restructuration" | "juridique" } | { kind: "unknown"; reason: string } | { kind: "prevu"; id: ChapterId; reason: string };
 
 // Chapitre demandé par l'adresse : absent = Synthèse (comme la page) ; inconnu ou « Prévu » : refusé avec la raison.
 export function chapterExport(raw: string | null | undefined): ExportLookup {
   const v = (raw ?? "").trim();
   const id = v === "" ? DEFAULT_CHAPTER : v;
   if (!isChapterId(id)) return { kind: "unknown", reason: `Chapitre inconnu : ${shownValue(v)}.` };
+  if (id === "restructuration" || id === "juridique") return { kind: "workbook", id };
   const def = chapterDef(id);
   const found = CROISEE_EXPORTS[id];
   if (def.statut === "prevu" || !found) return { kind: "prevu", id, reason: `Chapitre ${def.num} · ${def.title} : « Prévu », aucun tableau à exporter dans cette version.` };
@@ -736,10 +738,23 @@ export function exportOptions(ctx: MenuCtx, model: ExportModel | null, reference
 // que « Exporter les services » s'il y a lieu : le chapitre, qui attend le même calcul, affiche l'erreur à sa place.
 export async function croiseeExportOptions(ctx: CroiseeContext): Promise<ExportOption[]> {
   const found = chapterExport(ctx.chapter.id);
+  if (found.kind === "workbook") return [{ label: "Excel du chapitre (.xlsx)", href: exportHref(ctx, {}, { format: "xlsx" }), testid: "cx-export-xlsx" }];
   if (found.kind !== "ok" || !ctx.period) return [];
   const model = await found.entry.model(ctx).catch(() => null);
   const ref = await croiseeReference(ctx);
-  return exportOptions(ctx, model, ref?.kind === "table");
+  const options = exportOptions(ctx, model, ref?.kind === "table");
+  if (ctx.workspace.company && !options.some(o => o.testid === "cx-export-xlsx")) {
+    const sheets = await (await import("@/app/e/[slug]/studio-rh/masse-salariale/croisee/CroiseeComplement-data")).loadCroiseeComplementSheets(ctx);
+    if (sheets.length) options.unshift({ label: "Excel du chapitre (.xlsx)", href: exportHref(ctx, {}, { format: "xlsx" }), testid: "cx-export-xlsx" });
+  }
+  return options;
+}
+
+// Ces deux chapitres utilisent leurs propres sélections (scénarios ou références), sans période de paie obligatoire.
+export async function croiseeStandaloneWorkbook(ctx: CroiseeContext, generatedAt: string): Promise<WorkbookSpec | null> {
+  if (ctx.chapter.id === "restructuration") return (await import("@/lib/croisee/projects")).croiseeProjectsWorkbook(ctx, generatedAt);
+  if (ctx.chapter.id === "juridique") return (await import("@/lib/croisee/library-data")).croiseeLibraryWorkbook(ctx, generatedAt);
+  return null;
 }
 
 // Nom de fichier : « masse-salariale-croisee-<chapitre ou tableau>-<année>-<premier mois>-<dernier mois> ».
@@ -769,8 +784,13 @@ export async function croiseeExport(ctx: CroiseeContext, found: ChapterExport, r
     if (ref.kind === "nd") return { kind: "refused", status: 422, reason: `n.d. — ${ref.reason}` };
     return { kind: "csv", body: tableCsv(ref.table), file: exportFileName(ctx, REFERENCE_TABLE_ID) };
   }
-  const model = scrubModel(await found.model(ctx));
-  if (model.nd) return { kind: "refused", status: 422, reason: `n.d. — ${model.nd.reason}` };
+  const rawModel = scrubModel(await found.model(ctx));
+  // Les anciennes métadonnées de planification restent compatibles avec les modèles ;
+  // l’export ne les présente plus comme des fonctions à venir : le panneau actif les remplace.
+  const model: ExportModel = { ...rawModel, prevu: [], blocks: rawModel.blocks?.map(block => ({ ...block, prevu: [] })) };
+  const complementSheets = req.format === "xlsx" && ctx.workspace.company
+    ? await (await import("@/app/e/[slug]/studio-rh/masse-salariale/croisee/CroiseeComplement-data")).loadCroiseeComplementSheets(ctx) : [];
+  if (model.nd && !complementSheets.length) return { kind: "refused", status: 422, reason: `n.d. — ${model.nd.reason}` };
   const sort: SortQuery | null = found.sorted ? { tri: ctx.query.tri, sens: ctx.query.sens } : null;
   if (req.format === "csv") {
     const t = screenTables(model).find((x) => x.id === req.tableau);
@@ -785,7 +805,7 @@ export async function croiseeExport(ctx: CroiseeContext, found: ChapterExport, r
   const uses = await sourceUses(ctx, found);
   const { spec, unknownTerms } = chapterWorkbook({
     title: `Masse salariale croisée — ${ctx.chapter.num} ${ctx.chapter.title}`,
-    workspaceName: ctx.workspace.name,
+    workspaceName: workspaceDisplayName(ctx.workspace),
     generatedAt: req.generatedAt,
     model,
     sort,
@@ -793,5 +813,10 @@ export async function croiseeExport(ctx: CroiseeContext, found: ChapterExport, r
     sources: await croiseeSources(ctx, uses),
     reference: await croiseeReference(ctx),
   });
+  if (complementSheets.length) {
+    const names = sheetNames(complementSheets.map(s => s.name), [...spec.sheets.map(s => s.name), ...Object.values(FIXED_SHEETS)]);
+    spec.sheets.push(...complementSheets.map((s, i) => ({ ...s, name: names[i] })));
+    spec.sources.push({ label: "Analyses complémentaires", detail: "Les sources, dates et qualifications propres à chaque complément figurent dans ses colonnes. Les données déclarées restent distinctes des calculs automatiques.", syncedAt: null, status: "Selon les sources de chaque ligne" });
+  }
   return { kind: "xlsx", spec, file: exportFileName(ctx), unknownTerms };
 }

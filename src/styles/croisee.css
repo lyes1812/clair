@@ -146,6 +146,7 @@
   @page { size: A4 landscape; margin: 11mm; }
   body:has(.cx-page) { background: #fff; font-size: 9.5pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   body:has(.cx-page) .sidebar, body:has(.cx-page) .ws-topbar { display: none; }
+  body:has(.cx-page) .skip-link, body:has(.cx-page) .company-scope-bar { display: none !important; }
   body:has(.cx-page) .shell { display: block; background: #fff; }
   body:has(.cx-page) .main { display: block; max-width: none; padding: 0; margin: 0; }
   .cx-page { display: block; }
@@ -175,6 +176,12 @@
   .cx-page .data-table.sticky thead th { position: static; box-shadow: none; }
   .cx-page .data-table.sticky-first :is(th, td):first-child { position: static; box-shadow: none; }
   .cx-page tr { break-inside: avoid; }
+  /* Les longs tableaux doivent pouvoir continuer sur la page suivante. Le grid
+     et l'interdiction de fragmenter un pliant créaient une feuille vide dans Chrome. */
+  body:not([data-print="synthese"]) .cx-page :is(.cx-chapter-body, .cx-fold-body) { display: block; }
+  body:not([data-print="synthese"]) .cx-page :is(.cx-chapter-body, .cx-fold-body) > * + * { margin-top: 8pt; }
+  body:not([data-print="synthese"]) .cx-page .cx-fold[open] { break-inside: auto !important; page-break-inside: auto !important; }
+  body:not([data-print="synthese"]) .cx-page .cx-fold > summary { break-after: avoid; }
   .cx-foot { break-inside: avoid; }
   /* « Synthèse en PDF · 1 page » (bouton du seul chapitre Synthèse) : n'imprime que l'élément de classe .cx-syn, que le chapitre 01
      pose sur son bloc de synthèse (six cartes, graphique principal, points à surveiller) ; tout le reste du corps du chapitre, ses

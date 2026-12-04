@@ -910,8 +910,8 @@ describe("EffectifsView : rendu du modèle", () => {
     // Blocs à plusieurs tableaux : un titre visible par tableau.
     for (const id of ["effectifs-service", "effectifs-categorie", "effectifs-statut", "axes-indisponibles", "effectif-moyen-annuel", "seuils-effectif"]) expect(out).toContain(`data-testid="cx-effectifs-titre-${id}"`);
     expect(out).not.toContain('data-testid="cx-effectifs-titre-structure-effectif"');
-    for (const id of ["structure", "non-disponibles", "effectif", "journal"]) expect(out).toContain(`data-testid="cx-prevu-${id}"`);
-    for (const x of [...PREVU_INDICATEURS, PREVU_PROJECTION, PREVU_MOTIFS_PAYFIT]) expect(out).toContain(x.reason);
+    for (const id of ["structure", "non-disponibles", "effectif", "journal"]) expect(out).not.toContain(`data-testid="cx-prevu-${id}"`);
+    // Les fonctions actives sont rendues par CroiseeComplementPanel, hors de cette vue pure.
     expect(out).toContain(ETP_PRORATED_LABEL);
     expect(out).toContain('id="cx-effectifs-journal"');
     expect(out).toContain('data-testid="cx-alerts"');
@@ -929,8 +929,8 @@ describe("EffectifsView : rendu du modèle", () => {
     expect(out).toContain(`href="${LINKS.tableau}#cx-table-mouvements"`);
     expect(out).not.toContain('id="cx-effectifs-journal"');
     expect(out).toContain('data-testid="cx-tile-effectifs-effectif"');
-    expect(out).toContain('data-testid="cx-prevu-effectif"');
-    expect(out).toContain(PREVU_PROJECTION.reason);
+    expect(out).not.toContain('data-testid="cx-prevu-effectif"');
+    expect(out).not.toContain(PREVU_PROJECTION.reason);
     // Le bloc des seuils n'est pas rendu en affichage « Graphiques » : le lien de l'alerte ouvre l'affichage « Tableaux ».
     expect(out).toContain(`href="${LINKS.tableau}#cx-effectifs-seuils"`);
     expect(out).not.toContain('href="#cx-effectifs-seuils"');

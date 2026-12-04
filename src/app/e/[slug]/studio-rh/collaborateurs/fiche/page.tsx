@@ -1,3 +1,4 @@
+import { directoryRows } from "../export-selection";
 import "@/styles/collaborateurs.css";
 import { GlossaryLink } from "@/components/GlossaryLink";
 import { Pager } from "@/components/Pager";
@@ -27,25 +28,7 @@ export default async function FichePage({ params, searchParams }: { params: Prom
   if (!d) return <CollabHeader ctx={ctx} tab={null} />;
   const q = one(sp.q).trim().slice(0, 80);
   const size = pageSizeOf(one(sp.taille));
-  const byPerson = new Map<string, typeof d.contracts>();
-  for (const c of d.contracts) {
-    const k = c.personKey ?? `sans-personne:${c.contractKey}`;
-    byPerson.set(k, [...(byPerson.get(k) ?? []), c]);
-  }
-  const persons = new Map(d.persons.map((p) => [p.personKey, p]));
-  const rows = [...byPerson].map(([key, contracts]) => {
-    const p = persons.get(key);
-    const label = (p ? personLabel(p) : null) ?? contracts[0]?.externalId ?? key;
-    return { key, p, label, contracts };
-  });
-  // Toutes les colonnes (mêmes mots que l'écran) : nom, matricule, identifiant de la personne, et pour chaque contrat identifiant, nature, dates.
-  const cells = (r: (typeof rows)[number]) => [
-    r.label,
-    r.p ? (r.p.employeeNumber ?? `n.d. — ${r.p.fieldsNd.employeeNumber?.reason ?? "valeur absente"}`) : null,
-    r.p?.externalId,
-    ...r.contracts.map((c) => `${c.externalId} ${c.nature ? `${contractNatureLabel(c.nature)} ${c.nature}` : "nature n.d."} ${startText(c)} ${c.startDate ?? ""} ${endShort(c)} ${c.endDate ?? ""}`),
-  ];
-  const shown = rows.filter((r) => matchesQuery(cells(r), q)).sort((a, b) => a.label.localeCompare(b.label));
+  const shown = directoryRows(d, q);
   const pg = paginate(shown, pageOf(one(sp.page)), size);
   const sizeParam = size === DEFAULT_PAGE_SIZE ? undefined : String(size);
   const listParams = { q: q || undefined, taille: sizeParam };

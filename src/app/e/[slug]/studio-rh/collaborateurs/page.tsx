@@ -1,3 +1,4 @@
+import { STATES, monthlyFilters, filterMonthlyRows } from "./export-selection";
 import { SearchableSelect } from "@/components/SearchableSelect";
 import "@/styles/collaborateurs.css";
 import { GlossaryLink } from "@/components/GlossaryLink";
@@ -14,36 +15,9 @@ export const dynamic = "force-dynamic";
 
 type Search = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
-const STATES = { present: "Présents en fin de mois", entres: "Entrés dans le mois", sortis: "Sortis dans le mois", hors: "Hors effectif / non déclarés" } as const;
+
 
 // Texte de chaque colonne d'une ligne (sans balisage, mêmes mots que l'écran) : la recherche porte sur toutes les colonnes affichées, n.d. compris.
-function rowCells(r: MonthlyRow, source: "payfit" | "dsn"): (string | number | null | undefined)[] {
-  const m = r.month;
-  const c = r.contract;
-  const p = r.person;
-  const isPayfit = source === "payfit";
-  const nd = (reason: string | undefined, fallback: string) => `n.d. — ${reason ?? fallback}`;
-  const time = (v: number | null, key: "paidTime" | "workedTime") =>
-    v !== null ? (v === 0 ? (key === "paidTime" ? "0 — sous contrat, aucun temps payé" : "0") : `${fmtNumber(v)} ${timeUnitLabel(m.timeUnit, source)}`) : nd(m.fieldsNd[key]?.reason, "absent");
-  const quota = isPayfit
-    ? c.fteAtRead !== null ? `${fmtNumber(c.fteAtRead)} ETP (à la lecture)` : nd(c.fieldsNd.fteAtRead?.reason, "non renseigné")
-    : m.contractQuota !== null || m.referenceQuota !== null ? `${m.contractQuota === null ? "n.d." : fmtNumber(m.contractQuota)} / ${m.referenceQuota === null ? "n.d." : fmtNumber(m.referenceQuota)} ${timeUnitLabel(m.quotaUnit, "dsn")} (${m.month})` : nd(m.fieldsNd.contractQuota?.reason, "non déclaré");
-  return [
-    p ? (personLabel(p) ?? nd(p.fieldsNd.familyName?.reason, "nom absent")) : nd(c.fieldsNd.personKey?.reason, "contrat sans collaborateur"),
-    p?.externalId,
-    p ? (p.employeeNumber ?? nd(p.fieldsNd.employeeNumber?.reason, "valeur absente")) : null,
-    c.externalId,
-    m.establishmentId,
-    c.nature === null ? "nature : n.d." : `${contractNatureLabel(c.nature)} ${c.nature}`,
-    c.startDate ? `${formatDate(c.startDate)} ${c.startDate}` : nd(c.fieldsNd.startDate?.reason, "date absente"),
-    c.endDate ? `${c.endDate} ${endText(c)}` : endText(c),
-    r.state.label,
-    quota,
-    `${time(m.paidTime, "paidTime")} / ${time(m.workedTime, "workedTime")}`,
-    isPayfit ? (c.statusSource ?? "n.d.") : m.paymentCount === null ? "n.d." : m.paymentCount === 0 ? "0 — aucun versement" : String(m.paymentCount),
-    m.flags.map((f) => MONTH_FLAG_LABELS[f] ?? f).join(" "),
-  ];
-}
 
 export default async function CollaborateursMoisPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Search> }) {
   const { slug } = await params;
@@ -53,17 +27,7 @@ export default async function CollaborateursMoisPage({ params, searchParams }: {
   if (!d) return <CollabHeader ctx={ctx} tab={null} />;
 
   const b = d.build;
-  const coverageMonths = [...new Set(d.coverage.map((c) => c.month))].sort();
-  const months = b.presenceFrom && b.presenceTo ? monthsBetween(b.presenceFrom, b.presenceTo) : coverageMonths;
-  const requested = one(sp.mois);
-  // Sans mois demandé : le dernier mois entièrement couvert par la date de référence (le mois en cours à cette date n'a pas encore
-  // d'effectif de fin de mois) ; à défaut, le dernier mois couvert. Un mois demandé dans l'adresse est toujours respecté.
-  const lastCovered = b.presenceTo ?? coverageMonths[coverageMonths.length - 1] ?? null;
-  const month = isMonth(requested) ? requested : defaultMonth(months, b.referenceDate, lastCovered);
-  const etab = ctx.establishments.some((e) => e.id === one(sp.etab)) ? one(sp.etab) : "";
-  const nature = /^\d{2}$/.test(one(sp.nature)) ? one(sp.nature) : "";
-  const etat = one(sp.etat) in STATES ? (one(sp.etat) as keyof typeof STATES) : "";
-  const q = one(sp.q).trim().slice(0, 80);
+  const { months, month, etab, nature, etat, q } = monthlyFilters(ctx, sp);
   const size = pageSizeOf(one(sp.taille));
   const ndMonths = new Set(months.filter((m) => !d.coverage.some((c) => c.month === m && (c.presenceStatus === "complete" || c.presenceStatus === "lower_bound"))));
   const opts = { natures: ctx.natures.codes, establishments: etab ? [etab] : undefined };
@@ -80,15 +44,7 @@ export default async function CollaborateursMoisPage({ params, searchParams }: {
   const ml = monthlyList(d, month, opts);
   const natures = [...new Set(d.contracts.map((c) => c.nature).filter((n): n is string => n !== null))].sort();
   const isPayfit = b.source === "payfit";
-  const matches = (r: MonthlyRow) => {
-    if (nature && r.contract.nature !== nature) return false;
-    if (etat === "present" && !["present", "entered", "exited", "entered_exited"].includes(r.state.code)) return false;
-    if (etat === "entres" && !["entered", "entered_exited"].includes(r.state.code)) return false;
-    if (etat === "sortis" && !["exited", "entered_exited"].includes(r.state.code)) return false;
-    if (etat === "hors" && ["present", "entered", "exited", "entered_exited"].includes(r.state.code)) return false;
-    return matchesQuery(rowCells(r, b.source), q);
-  };
-  const rows = ml.rows.filter(matches);
+  const rows = filterMonthlyRows(ml.rows, b.source, { nature, etat, q });
   const pg = paginate(rows, pageOf(one(sp.page)), size);
   const showEmployeeNumber = ml.rows.some((row) => !!row.person?.employeeNumber?.trim());
   const badCoverage = ml.coverage.filter((c) => c.presenceStatus !== "complete");

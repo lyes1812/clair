@@ -123,7 +123,7 @@ describe("chapitres", () => {
     expect(CHAPTERS.map((c) => c.num)).toEqual(["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]);
   });
 
-  it("titre, question et description d'une ligne ; seuls Restructuration et Bibliothèque juridique sont « Prévu », sans filtres", () => {
+  it("titre, question et description d'une ligne ; tous les chapitres sont actifs, Projets et Bibliothèque ont leurs propres sélections", () => {
     for (const c of CHAPTERS) {
       for (const t of [c.title, c.question, c.description]) {
         expect(t.trim()).not.toBe("");
@@ -134,7 +134,7 @@ describe("chapitres", () => {
       expect(c.description.length, c.id).toBeLessThanOrEqual(60);
       for (const w of ["outil observé", "cahier", "webinaire", "capture", " tu ", " toi "]) expect(`${c.title} ${c.question} ${c.description}`.toLowerCase()).not.toContain(w);
     }
-    expect(CHAPTERS.filter((c) => c.statut === "prevu").map((c) => c.id)).toEqual(["restructuration", "juridique"]);
+    expect(CHAPTERS.filter((c) => c.statut === "prevu")).toEqual([]);
     expect(CHAPTERS.filter((c) => !c.filtres).map((c) => c.id)).toEqual(["restructuration", "juridique"]);
   });
 
@@ -298,6 +298,16 @@ describe("paramètres d'adresse", () => {
       "paramètre ignoré : tri=Coût N (colonne inconnue)",
       "paramètre ignoré : sens=haut (valeurs : asc, desc)",
     ]);
+  });
+
+  it("les sélections Projet et Bibliothèque sont bornées et la société est conservée dans chaque lien", async () => {
+    expect(parseQuery({ reference: [" ref-a ", "ref-b"], projet: "x".repeat(150), jq: "y".repeat(90), jtheme: "emploi", jfavoris: "1" })).toMatchObject({ reference: "ref-a", projet: "x".repeat(120), jq: "y".repeat(80), jtheme: "emploi", jfavoris: "1" });
+    expect(parseQuery({ jfavoris: "oui" }).jfavoris).toBe("");
+    const company = { id: "00000000-0000-4000-8000-000000000001", name: "Société fictive A" };
+    const ctx = await loadCroiseeContext("demo", { ...WS, company } as never, { chapitre: "juridique", reference: "ref-a", projet: "projet-b", jq: "congés", jtheme: "emploi", jfavoris: "1", societe: "autre" });
+    const url = new URL(ctx.href({ chapitre: "restructuration" }), "https://test.invalid");
+    expect(url.searchParams.get("societe")).toBe(company.id);
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({ reference: "ref-a", projet: "projet-b", jq: "congés", jtheme: "emploi", jfavoris: "1" });
   });
 
   it("croiseeHref : ordre fixe, valeurs vides et affichage « tout » omis, ancre", () => {
@@ -589,17 +599,8 @@ describe("composants des chapitres", () => {
     for (const c of CHAPTERS) expect(typeof (await actualChapter(c.id)), c.id).toBe("function");
   });
 
-  it("les chapitres « Prévu » rendent cx-prevu-<id>, sans lire aucune source", async () => {
-    const prevu = CHAPTERS.filter((c) => c.statut === "prevu");
-    expect(prevu.map((c) => c.id)).toEqual(["restructuration", "juridique"]);
-    for (const c of prevu) {
-      const ctx = await loadCroiseeContext("demo", WS, { chapitre: c.id });
-      const view = (await actualChapter(c.id)) as ChapterView;
-      const out = renderToStaticMarkup((await view({ ctx })) as ReactElement);
-      expect(out, c.id).toContain(`data-testid="cx-prevu-${c.id}"`);
-      expect(out, c.id).toContain('<span class="tag">Prévu</span>');
-    }
-    expect(state.payCalls).toBe(0);
+  it("chaque chapitre possède désormais une implémentation active", () => {
+    expect(CHAPTERS.every(c => c.statut === "vivant")).toBe(true);
   });
 });
 
@@ -833,7 +834,7 @@ describe("page Masse salariale croisée", () => {
     expect(out).toMatch(/<select class="select" id="cx-f-de"[\s\S]*?<\/select><a class="gloss-link"/);
   });
 
-  it("chapitre inconnu : Synthèse et un avis ; chapitre « Prévu » : ni filtres, ni bouton de synthèse, ni blocs communs, aucune source lue", async () => {
+  it("chapitre inconnu : Synthèse et un avis ; chapitre avec ses propres sélections : sans filtres de paie ni référence annuelle", async () => {
     const unknown = await render({ chapitre: "zz" });
     expect(unknown).toContain('data-chapter="synthese"');
     expect(unknown).toContain("paramètre ignoré : chapitre=zz (chapitre inconnu : Synthèse affichée)");
@@ -841,7 +842,7 @@ describe("page Masse salariale croisée", () => {
     const prevu = await render({ chapitre: "restructuration" });
     expect(prevu).toContain('data-testid="cx-stub-restructuration"');
     expect(prevu).toContain("09 / 10");
-    for (const id of ["cx-filters", "cx-print-synthese", "cx-commun", "cx-commun-sources", "cx-commun-reference", "cx-commun-definitions", "cx-source-paie"]) expect(prevu, id).not.toContain(`data-testid="${id}"`);
+    for (const id of ["cx-filters", "cx-print-synthese", "cx-commun-reference", "cx-source-paie"]) expect(prevu, id).not.toContain(`data-testid="${id}"`);
     expect(prevu).toContain('data-testid="cx-print"');
     expect(state.payCalls).toBe(0);
     // « Synthèse en PDF · 1 page » : sur la Synthèse seulement.

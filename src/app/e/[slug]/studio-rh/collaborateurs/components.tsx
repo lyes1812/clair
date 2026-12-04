@@ -1,3 +1,7 @@
+import { Suspense } from "react";
+import { CollaboratorExportActions } from "./CollaboratorExportActions";
+import { endText } from "./export-selection";
+export { endText } from "./export-selection";
 import { FamilyTabs } from "@/components/FamilyTabs";
 import { DropdownMenu } from "@/components/DropdownMenu";
 import { TriangleAlert } from "lucide-react";
@@ -65,7 +69,7 @@ export function BuildInfo({ ctx }: { ctx: CollabContext }) {
     parts.push(`Lecture appliquée le ${ctx.source.appliedAt ? dateTimeFmt.format(ctx.source.appliedAt) : "n.d."}`);
     parts.push(`date de référence ${formatDate(b.referenceDate)}`);
     parts.push(`mois lus ${b.inputs.scopeMonths.length ? `${b.inputs.scopeMonths[0]} → ${b.inputs.scopeMonths[b.inputs.scopeMonths.length - 1]}` : "aucun"}`);
-    parts.push(`société PayFit : ${b.inputs.company?.name ?? "n.d."} (une société par espace)`);
+    parts.push(`société PayFit : ${b.inputs.company?.name ?? "n.d."} (société sélectionnée)`);
   } else {
     const n = b.inputs.syncs.length;
     const last = b.inputs.syncs.map((s) => s.decidedAt).filter((x): x is string => !!x).sort().pop();
@@ -92,6 +96,7 @@ export function CollabHeader({ ctx, tab, prevu = false, notices = [], children }
       <div className="collab-head">
         <span className="label">Studio RH</span>
         <h1>{ITEM.label}</h1>
+        {ctx.data && ctx.workspace?.company?.id && <Suspense fallback={null}><CollaboratorExportActions slug={slug} companyId={ctx.workspace.company.id}/></Suspense>}
         <div className="collab-source-line">
           <SourceBadge resolution={source} slug={slug} compact />
           {ctx.data && !prevu && <DropdownMenu
@@ -349,11 +354,6 @@ export function Nature({ code, compact = false }: { code: string | null; compact
 }
 
 // Texte de la colonne « Fin » (mêmes mots que EndCell, sans balisage ni provenance) : sert à la recherche sur toutes les colonnes.
-export function endText(c: ContractDraft): string {
-  if (c.endDate) return `${formatDate(c.endDate)} ${c.endReason ? endReasonLabel(c.endReason) : `motif : n.d. — ${c.fieldsNd.endReason?.reason ?? "non renseigné"}`}`;
-  if (c.endStatus === "none_cdi") return "sans terme (CDI)";
-  return `n.d. — ${c.fieldsNd.endDate?.reason ?? (c.endStatus === "unpositioned" ? "contrat non positionnable" : "fin non renseignée")}`;
-}
 
 // Fin de contrat. `short` (cellule de tableau) : « n.d. » court ; l'appelant dit la raison une fois sous le tableau (voir endNd).
 export function EndCell({ c, slug, prov = true, short = false }: { c: ContractDraft; slug: string; prov?: boolean; short?: boolean }) {

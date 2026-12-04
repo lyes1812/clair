@@ -909,7 +909,7 @@ describe("rendu du chapitre (écran = modèle)", () => {
     for (const id of ["charges", "ecart-compta", "ecart-dsn", "provision", "ratio"]) expect(html).toContain(`data-testid="cx-tile-paie-compta-${id}"`);
     for (const id of [ID.charges, ID.reconRubriques, ID.reconMois, ID.ratio, ID.dsn, ID.provisionMois, ID.provisionServices]) expect(html).toContain(`data-testid="cx-table-${id}"`);
     for (const id of [ID.chargesNature, ID.reconMois, ID.reconRubriques, ID.provisionParts, ID.provisionN1]) expect(html).toContain(`data-testid="cx-chart-${id}"`);
-    for (const p of PREVU_PAIE) expect(html).toContain(`data-testid="cx-prevu-${p.id}"`);
+    for (const p of PREVU_PAIE) expect(html).not.toContain(`data-testid="cx-prevu-${p.id}"`);
     expect(html).toContain('id="cx-paie-compta-charges"');
     expect(html).toContain('id="cx-paie-compta-provision"');
     expect(html).toContain('data-testid="cx-paie-compta-limites"');

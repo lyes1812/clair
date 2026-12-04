@@ -11,6 +11,7 @@ import { ModelTable } from "./atomes/ModelTable";
 import { NdNote } from "./atomes/NdNote";
 import { Tuiles } from "./atomes/Tuile";
 import type { CroiseeContext } from "./context";
+import CroiseeComplementPanel from "./CroiseeComplementPanel";
 
 // Chapitre 04 · Fixe & variable. Le composant prend le modèle du chapitre (fixeVariableModel : lecture par les mêmes fonctions que
 // l'onglet Fixe & variable de la Masse salariale, puis fonction pure buildFixeVariable), calculé une fois par requête et partagé avec
@@ -18,7 +19,7 @@ import type { CroiseeContext } from "./context";
 // limites de la lecture.
 export default async function ChFixeVariable({ ctx }: { ctx: CroiseeContext }) {
   const model = await fixeVariableModel(ctx);
-  return <FixeVariableChapter model={model} slug={ctx.slug} affichage={ctx.affichage} tableauHref={ctx.href({ affichage: "tableau" })} />;
+  return <><FixeVariableChapter model={model} slug={ctx.slug} affichage={ctx.affichage} tableauHref={ctx.href({ affichage: "tableau" })} /><CroiseeComplementPanel ctx={ctx} /></>;
 }
 
 // Rendu synchrone du modèle (testé tel quel). « Graphiques » : cartes et blocs de graphique, chaque graphique avec un lien vers son
@@ -37,7 +38,6 @@ export function FixeVariableChapter({ model, slug, affichage, tableauHref }: { m
         )}
       </section>
       <MasseBlocks chapter="fixe-variable" model={model} slug={slug} affichage={affichage} tableauHref={tableauHref} />
-      {affichage !== "graphique" && <PrevuList chapter="fixe-variable" items={model.prevu} slug={slug} />}
       <Limits chapter="fixe-variable" limits={model.limits} />
     </div>
   );

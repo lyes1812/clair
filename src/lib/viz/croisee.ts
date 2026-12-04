@@ -25,7 +25,7 @@ export const DEFAULT_CHAPTER: ChapterId = "synthese";
 
 // --- Adresse : seule source de vérité des choix de la page --------------------------------------------------------------------
 
-export const QUERY_KEYS = ["chapitre", "annee", "de", "a", "service", "budget", "scenario", "affichage", "tri", "sens"] as const;
+export const QUERY_KEYS = ["chapitre", "annee", "de", "a", "service", "budget", "scenario", "affichage", "tri", "sens", "reference", "projet", "jq", "jtheme", "jfavoris", "societe"] as const;
 export type QueryKey = (typeof QUERY_KEYS)[number];
 export type QueryState = Partial<Record<QueryKey, string | null>>;
 export type SortDir = "asc" | "desc";
@@ -46,6 +46,11 @@ export type CroiseeQuery = {
   affichage: Affichage;
   tri: string | null;
   sens: SortDir | null;
+  reference?: string;
+  projet?: string;
+  jq?: string;
+  jtheme?: string;
+  jfavoris?: string;
   notices: string[];
 };
 
@@ -72,7 +77,9 @@ export function parseQuery(sp: Search): CroiseeQuery {
   const rawSens = one(sp.sens);
   const sens = rawSens === "asc" || rawSens === "desc" ? rawSens : null;
   if (rawSens && !sens) notices.push(`paramètre ignoré : sens=${shown(rawSens)} (valeurs : asc, desc)`);
-  return { chapitre, annee: one(sp.annee), de: one(sp.de), a: one(sp.a), service: one(sp.service), budget: one(sp.budget), scenario: one(sp.scenario), affichage, tri, sens, notices };
+  return { chapitre, annee: one(sp.annee), de: one(sp.de), a: one(sp.a), service: one(sp.service), budget: one(sp.budget), scenario: one(sp.scenario), affichage, tri, sens,
+    reference: one(sp.reference).slice(0, 120), projet: one(sp.projet).slice(0, 120),
+    jq: one(sp.jq).slice(0, 80), jtheme: one(sp.jtheme).slice(0, 80), jfavoris: one(sp.jfavoris) === "1" ? "1" : "", notices };
 }
 
 // Adresse d'une vue : paramètres dans un ordre fixe, valeurs vides et affichage « tout » omis.

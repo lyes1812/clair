@@ -126,7 +126,9 @@ export async function loadCroiseeContext(slug: string, workspace: WorkspaceAcces
     href: (patch = {}, hash) => croiseeHref(base, { ...rest.state, ...patch }, hash),
   });
   const none = { selected: null, explicit: false, options: [], reason: null };
-  const keep: QueryState = { chapitre: chapter.id, affichage: query.affichage, tri: query.tri, sens: query.sens };
+  const keep: QueryState = { chapitre: chapter.id, affichage: query.affichage, tri: query.tri, sens: query.sens,
+    reference: query.reference || null, projet: query.projet || null, jq: query.jq || null,
+    jtheme: query.jtheme || null, jfavoris: query.jfavoris || null, societe: workspace.company?.id ?? null };
 
   // Chapitre sans filtres (chapitres « Prévu ») : aucune source n'est lue. Les choix de l'adresse sont repris tels quels dans les
   // liens (sommaire, onglets, précédent / suivant) : ils seront validés au retour sur un chapitre à filtres.

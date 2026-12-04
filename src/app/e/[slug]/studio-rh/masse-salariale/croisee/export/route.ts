@@ -1,8 +1,9 @@
 import type { NextRequest } from "next/server";
-import { chapterExport, croiseeExport } from "@/lib/croisee/export";
+import { chapterExport, croiseeExport, croiseeStandaloneWorkbook, exportFileName } from "@/lib/croisee/export";
 import { contentDisposition, xlsxResponse } from "@/lib/export/response";
 import { buildWorkbook } from "@/lib/export/xlsx";
 import { requireWorkspace } from "@/lib/workspace";
+import { CompanyDocumentError } from "@/lib/reporting/company-document-store";
 import { loadCroiseeContext } from "../context";
 
 export const dynamic = "force-dynamic";
@@ -29,9 +30,20 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
   if (format !== "xlsx" && format !== "csv") return text("Format inconnu : xlsx ou csv.", 400);
   if (format === "csv" && !tableau) return text("Tableau à préciser : tableau=<identifiant>.", 400);
   const found = chapterExport(one(sp.chapitre));
-  if (found.kind !== "ok") return text(found.reason, 404);
+  if (found.kind === "unknown" || found.kind === "prevu") return text(found.reason, 404);
 
   const ctx = await loadCroiseeContext(slug, workspace, sp);
+  if (found.kind === "workbook") {
+    if (format !== "xlsx") return text("Ce chapitre s’exporte en Excel. Utilisez l’impression pour le PDF.", 422);
+    try {
+      const spec = await croiseeStandaloneWorkbook(ctx, new Date().toISOString());
+      if (!spec) return text("Classeur indisponible pour ce chapitre.", 404);
+      return xlsxResponse(await buildWorkbook(spec), exportFileName(ctx));
+    } catch (error) {
+      if (error instanceof CompanyDocumentError) return text(error.message, 422);
+      throw error;
+    }
+  }
   const out = await croiseeExport(ctx, found.entry, { format, tableau, generatedAt: new Date().toISOString() });
   if (out.kind === "refused") return text(out.reason, out.status);
   if (out.kind === "csv") {

@@ -82,6 +82,10 @@ function Scope({ ctx }: { ctx: CroiseeContext }) {
 function FiltersDrawer({ ctx }: { ctx: CroiseeContext }) {
   const p = ctx.period;
   const hidden: [string, string][] = [["chapitre", ctx.chapter.id]];
+  for (const key of ["reference", "projet", "jq", "jtheme", "jfavoris", "societe"] as const) {
+    const value = ctx.state[key];
+    if (value) hidden.push([key, value]);
+  }
   if (ctx.affichage !== "tout") hidden.push(["affichage", ctx.affichage]);
   if (ctx.query.tri) hidden.push(["tri", ctx.query.tri]);
   if (ctx.query.sens) hidden.push(["sens", ctx.query.sens]);
