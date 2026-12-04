@@ -1,5 +1,6 @@
 import { exerciseReports } from "@/lib/fec/report";
 import { fecCoverage } from "@/lib/fec/import";
+import type { FecCheck } from "@/lib/fec/controls";
 import { requireWorkspace } from "@/lib/workspace";
 import { buildScenarioPlan } from "./cashplan";
 import { loadCashContext } from "./cash-context";
@@ -13,14 +14,15 @@ export async function loadDashboardContext(slug: string, query: CrisisQuery) {
   const cash = await loadCashContext(slug, query);
   const { workspace } = await requireWorkspace(slug);
   const plan = cash.plan;
-  const scenarios = plan.kind === "value" && !cash.settingsUnreadable
-    ? scenarioRows(plan, cash.settings.scenarios.map((s) => buildScenarioPlan(plan, cash.settings, s, { generated: cash.generated.flows, overdue: cash.generated.overdue })))
+  const scenarioPlans = plan.kind === "value" && !cash.settingsUnreadable
+    ? cash.settings.scenarios.map((s) => buildScenarioPlan(plan, cash.settings, s, { generated: cash.generated.flows, overdue: cash.generated.overdue }))
     : null;
+  const scenarios = plan.kind === "value" && scenarioPlans ? scenarioRows(plan, scenarioPlans) : null;
   const assets = availableAssets(cash.position, cash.settings.overdraftCents);
   const ratio = crisisRatio(assets, cash.claims);
   const creditors = cash.claims.kind === "value" ? topCreditors(cash.claims.claims) : null;
 
-  let fecChecks = null;
+  let fecChecks: FecCheck[] | null = null;
   let fecReason: string | null = null;
   if (cash.exercise) {
     const exercise = (await fecCoverage(workspace.id)).find((e) => !e.pending && e.filename === cash.exercise!.filename);
@@ -33,6 +35,6 @@ export async function loadDashboardContext(slug: string, query: CrisisQuery) {
     uncategorized: cash.categorizationStats?.none ?? null, toReview: cash.categorizationStats?.review ?? null,
     plan: plan.kind === "value" ? { startBelowFloor: plan.startBelowFloor, overdraftSaisi: cash.settings.overdraftCents !== null } : null,
   });
-  return { ...cash, scenarios, assets, ratio, creditors, alerts };
+  return { ...cash, scenarios, scenarioPlans, assets, ratio, creditors, alerts, fecChecks, fecReason };
 }
 export type DashboardContext = Awaited<ReturnType<typeof loadDashboardContext>>;

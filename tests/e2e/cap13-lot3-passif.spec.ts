@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import ExcelJS from "exceljs";
 import { fixtureIban } from "../../src/lib/bank/fixture";
 import { agedCsv } from "../../src/lib/aged/fixture";
 import { COMPANY_FEC_FILENAME, companyFecBytes } from "../../src/lib/fec/fixture-company";
@@ -144,4 +145,39 @@ test("Cap 13 lot L3 : passif par créance, rapprochement balance âgée ↔ FEC 
   await expect(page.getByTestId("dashboard-creditors-table").locator('tr[data-rank="1"]')).toContainText("Emprunt bancaire");
   await expect(page.getByTestId("dashboard-alerts")).toContainText("Balance âgée");
   await page.screenshot({ path: `${CAPTURES}/cap13-l6-tableau-de-bord.png`, fullPage: true });
+  // Lot L7a : dossier Excel versionné (v1, puis v2 aux mêmes données), puis dossier PDF (v3), mêmes chiffres au centime.
+  const xlsxHref = await page.getByTestId("cap13-export-xlsx").getAttribute("href");
+  const pdfHref = await page.getByTestId("cap13-export-pdf").getAttribute("href");
+  const workbook = async (expected: string) => {
+    const response = await page.request.get(xlsxHref!);
+    expect(response.status()).toBe(200);
+    expect(response.headers()["content-disposition"]).toContain(`-v${expected}.xlsx`);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(new Uint8Array(await response.body()) as unknown as ExcelJS.Buffer);
+    return wb;
+  };
+  const rowOf = (wb: ExcelJS.Workbook, sheet: string, first: string) => { let found: ExcelJS.Row | undefined; wb.getWorksheet(sheet)!.eachRow((r) => { if (r.getCell(1).value === first) found = r; }); return found!; };
+  const v1 = await workbook("1");
+  for (const name of ["Passif par rang et échéance", "Créances", "Flux bancaires catégorisés", "Contrôles", "Hypothèses"]) expect(v1.getWorksheet(name)).toBeDefined();
+  expect(rowOf(v1, "Synthèse", "Point bas du plan de base").getCell(2).value).toBe(-35100);
+  expect(rowOf(v1, "Passif par rang et échéance", "Total du passif exigible").getCell(3).value).toBe(3000);
+  expect(rowOf(v1, "Filtres", "Mention").getCell(2).value).toBe("Document préparatoire, confidentiel");
+  const fingerprint = String(rowOf(v1, "Filtres", "Empreinte des données (SHA-256)").getCell(2).value);
+  expect(fingerprint).toMatch(/^[0-9a-f]{64}$/);
+  const v2 = await workbook("2");
+  expect(rowOf(v2, "Filtres", "Version").getCell(2).value).toBe("v2 (mêmes données que la v1)");
+  const total = rowOf(v2, "Passif par rang et échéance", "Total du passif exigible").getCell(19).value as number;
+  expect(total).toBe(53750);
+  await page.goto(pdfHref!);
+  await expect(page.getByTestId("dossier-version")).toHaveText("v3 (mêmes données que la v1)", slow);
+  await expect(page.getByTestId("dossier-fingerprint")).toHaveText(fingerprint);
+  await expect(page.getByTestId("dossier-mark")).toHaveText("Document préparatoire, confidentiel");
+  const flat = async (l: import("@playwright/test").Locator) => (await l.innerText()).replace(/\s/g, " ");
+  expect(await flat(page.getByTestId("dossier-synthese").locator('tr[data-row="Point bas du plan de base"] td').nth(1))).toBe("-35 100,00 €");
+  expect(await flat(page.getByTestId("dossier-annexe-2").locator('tr[data-row="Total du passif exigible"] td').last())).toBe(`${total.toLocaleString("fr-FR", { minimumFractionDigits: 2 }).replace(/\s/g, " ")} €`);
+  await page.screenshot({ path: `${CAPTURES}/cap13-l7-dossier.png`, fullPage: true });
+  await page.emulateMedia({ media: "print" });
+  await page.pdf({ path: `${CAPTURES}/cap13-l7-dossier.pdf`, format: "A4", printBackground: true, preferCSSPageSize: true });
+  await page.goto(`/e/${slug}/membres`);
+  await expect(page.getByTestId("event-list")).toContainText("Édition du dossier de crise Cap 13");
 });
