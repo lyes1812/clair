@@ -108,22 +108,23 @@ export function agingOf(dueDate: string | null, asOf: string): AgingBucket {
   return late <= 30 ? "0_30" : late <= 60 ? "31_60" : late <= 90 ? "61_90" : "plus_90";
 }
 
-/** Premier jour de la semaine `week` : semaine 1 = lundi qui suit la date d'arrêté, ou ce lundi même s'il en est un (section 7). */
+/**
+ * Premier jour de la semaine `week` : semaine 1 = semaine calendaire (lundi → dimanche) qui contient la date d'arrêté,
+ * même calendrier que la trésorerie à 13 semaines (décision de Lyes du 04/12/2026).
+ */
 export function weekStartOf(asOf: string, week: number): string {
   const day = new Date(`${asOf}T00:00:00Z`).getUTCDay(); // 0 dimanche … 1 lundi
-  const monday1 = addDays(asOf, day === 1 ? 0 : (8 - day) % 7);
-  return addDays(monday1, (week - 1) * 7);
+  return addDays(asOf, -((day + 6) % 7) + (week - 1) * 7);
 }
 
 /**
  * Exigibilité : échu si l'échéance est au plus tard à la date d'arrêté ; sinon semaine 1 à 13 du calendrier lundi → dimanche
- * (les jours entre la date d'arrêté et le premier lundi sont rattachés à la semaine 1) ; au-delà ensuite ; n.d. sans échéance.
+ * dont la semaine 1 contient la date d'arrêté ; au-delà ensuite ; n.d. sans échéance.
  */
 export function exigibilityOf(dueDate: string | null, asOf: string): Exigibility {
   if (!dueDate) return { kind: "nd", reason: "Échéance inconnue : à saisir." };
   if (dueDate <= asOf) return { kind: "echu" };
-  const monday1 = weekStartOf(asOf, 1);
-  const week = dueDate < monday1 ? 1 : Math.floor(daysBetween(monday1, dueDate) / 7) + 1;
+  const week = Math.floor(daysBetween(weekStartOf(asOf, 1), dueDate) / 7) + 1;
   return week <= HORIZON_WEEKS ? { kind: "semaine", week } : { kind: "au_dela" };
 }
 

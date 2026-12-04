@@ -12,7 +12,8 @@ import { recordEvent } from "@/lib/events";
 import { canonicalJson, sha256 } from "@/lib/crypto";
 import { exitFromForm } from "@/lib/restructuring/forms";
 import { CRISIS_RANKS_KEY, ranksFromForm } from "@/lib/restructuring/crisis/ranks";
-import { flowFromForm, MAX_FLOWS, MAX_MEASURES, MAX_SCENARIOS, measureFromForm, scenarioNameFromForm, startFromForm } from "@/lib/restructuring/crisis/cashplan";
+import { flowFromForm, GENERATED_SOURCES, MAX_ADJUSTMENTS, MAX_AMOUNT_CENTS, MAX_FLOWS, MAX_MEASURES, MAX_SCENARIOS, measureFromForm, scenarioNameFromForm, startFromForm, type GeneratedSourceId } from "@/lib/restructuring/crisis/cashplan";
+import { toCents } from "@/lib/money";
 import { CashPlanError, updateCashPlan } from "@/lib/restructuring/crisis/store";
 import { getSetting, setSetting } from "@/lib/settings";
 import { CLAIMS_KEY, overridesFromForm, parseClaimOverrides } from "@/lib/restructuring/crisis/claims";
@@ -170,11 +171,12 @@ export async function addCashMeasureAction(slug: string, scenarioId: string, _pr
       const scenario = current.scenarios.find((item) => item.id === scenarioId);
       if (!scenario) throw new CashPlanError("Scénario introuvable. Recharge la page.");
       if (scenario.measures.length >= MAX_MEASURES) throw new CashPlanError(`${MAX_MEASURES} mesures au plus par scénario.`);
-      if (measure.kind !== "encaissement") {
+      if (measure.kind === "report" || measure.kind === "etalement") {
+        // Ligne saisie, ou ligne calculée (L5, identifiant « g- ») : celle-ci est revérifiée à chaque calcul du scénario.
         const flow = current.flows.find((item) => item.id === measure.flowId);
-        if (!flow) throw new CashPlanError("La ligne visée n’existe plus dans le plan de base. Recharge la page.");
-        if (flow.direction !== "out") throw new CashPlanError("Seul un décaissement peut être reporté ou étalé.");
-        if (scenario.measures.some((item) => item.kind !== "encaissement" && item.flowId === measure.flowId)) throw new CashPlanError("Cette ligne porte déjà une mesure dans ce scénario : supprime-la avant d’en saisir une autre.");
+        if (!flow && !measure.flowId.startsWith("g-")) throw new CashPlanError("La ligne visée n’existe plus dans le plan de base. Recharge la page.");
+        if (flow && flow.direction !== "out") throw new CashPlanError("Seul un décaissement peut être reporté ou étalé.");
+        if (scenario.measures.some((item) => (item.kind === "report" || item.kind === "etalement") && item.flowId === measure.flowId)) throw new CashPlanError("Cette ligne porte déjà une mesure dans ce scénario : supprime-la avant d’en saisir une autre.");
       }
       return { ...current, scenarios: current.scenarios.map((item) => item.id === scenarioId ? { ...item, measures: [...item.measures, measure] } : item) };
     }, "measure-added");
@@ -193,4 +195,41 @@ export async function deleteCashMeasureAction(slug: string, scenarioId: string, 
   } catch (error) { return cashFailure(error); }
   revalidatePath(`/e/${slug}/studio-restructuring`);
   return { ok: "Mesure supprimée." };
+}
+
+/** Cap 13 L5 : active ou désactive une source de lignes calculées. Les lignes saisies ne sont jamais touchées. */
+export async function toggleCashSourceAction(slug: string, source: GeneratedSourceId, on: boolean, _previous: FormState, _form: FormData): Promise<FormState> {
+  const { workspace, session } = await requireWorkspace(slug, "editor");
+  if (!GENERATED_SOURCES.some((g) => g.id === source)) return { error: "Source inconnue." };
+  try { await updateCashPlan(workspace.id, session.user.id, (current) => ({ ...current, generated: { ...current.generated, sources: { ...current.generated.sources, [source]: on } } }), on ? "source-enabled" : "source-disabled"); }
+  catch (error) { return cashFailure(error); }
+  revalidatePath(`/e/${slug}/studio-restructuring`);
+  return { ok: on ? "Source ajoutée au plan de base." : "Source retirée du plan de base." };
+}
+
+/**
+ * Cap 13 L5 : corrige une ligne calculée (montant), la retire, ou revient au calcul. La correction est stockée sous la clé
+ * stable de la ligne et survit à chaque recalcul ; elle est journalisée.
+ */
+export async function adjustGeneratedLineAction(slug: string, key: string, _previous: FormState, form: FormData): Promise<FormState> {
+  const { workspace, session } = await requireWorkspace(slug, "editor");
+  if (!/^g-[A-Za-z0-9-]{1,62}$/.test(key)) return { error: "Ligne calculée inconnue." };
+  const op = String(form.get("op") ?? "");
+  let amountCents: number | undefined;
+  if (op === "amount") {
+    const cents = toCents(String(form.get("amount") ?? "").trim());
+    if (cents === null || !Number.isSafeInteger(cents) || cents <= 0 || cents > MAX_AMOUNT_CENTS) return { error: "Montant corrigé : strictement positif, en euros." };
+    amountCents = cents;
+  } else if (op !== "remove" && op !== "reset") return { error: "Action inconnue." };
+  try {
+    await updateCashPlan(workspace.id, session.user.id, (current) => {
+      const adjustments = { ...current.generated.adjustments };
+      if (op === "reset") delete adjustments[key];
+      else adjustments[key] = op === "remove" ? { ...adjustments[key], removed: true } : { amountCents: amountCents! };
+      if (Object.keys(adjustments).length > MAX_ADJUSTMENTS) throw new CashPlanError(`${MAX_ADJUSTMENTS} corrections au plus.`);
+      return { ...current, generated: { ...current.generated, adjustments } };
+    }, op === "reset" ? "generated-reset" : op === "remove" ? "generated-removed" : "generated-amount");
+  } catch (error) { return cashFailure(error); }
+  revalidatePath(`/e/${slug}/studio-restructuring`);
+  return { ok: op === "reset" ? "Ligne revenue au calcul." : op === "remove" ? "Ligne retirée du plan de base." : "Montant corrigé enregistré." };
 }

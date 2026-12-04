@@ -2,7 +2,9 @@ import { bankStart, type BankStart } from "@/lib/bank/ledger";
 import { readBankLedger } from "@/lib/bank/store";
 import { requireWorkspace } from "@/lib/workspace";
 import { buildCashPlan, buildScenarioPlan, emptyCashPlan, FLOW_CATEGORIES, MAX_AMOUNT_CENTS, openSupplierItems, type CashPlanSettings, type FlowCategoryId, type OpenItems, type PlanStart } from "./cashplan";
-import { readCrisis, type CrisisQuery } from "./context";
+import { readClaims, readCrisis, type CrisisQuery } from "./context";
+import { loadCategorization } from "@/lib/bank/categorization-context";
+import { generatePlanLines } from "./sources";
 import type { DebtNatureId } from "./model";
 import { CashPlanError, getCashPlan, readSupplierLines } from "./store";
 
@@ -56,7 +58,12 @@ export async function loadCashContext(slug: string, query: CrisisQuery) {
   const suppliers = position.kind === "value" ? position.natures.find((n) => n.id === "suppliers") ?? null : null;
   const supplierNet = suppliers && suppliers.debt.cents !== null && suppliers.debitBalances.cents !== null ? suppliers.debt.cents - suppliers.debitBalances.cents : null;
 
-  const plan = buildCashPlan(start, startReason, settings);
+  // Lot L5 : lignes calculées (passif à échoir, récurrences bancaires, encaissements clients), activées source par source.
+  const claimsPart = await readClaims(workspace.id, crisis.source, crisis);
+  const categorization = await loadCategorization(workspace.id);
+  if (categorization.unreadable) notices.push("Catégories bancaires enregistrées illisibles : les récurrences et encaissements clients sont calculés sans elles.");
+  const generated = generatePlanLines({ start, claims: claimsPart.claims, flows: categorization.flows });
+  const plan = buildCashPlan(start, startReason, settings, generated.flows);
   // Scénario explicitement choisi : aucun scénario n'est affiché par défaut.
   const scenario = query.scenario ? settings.scenarios.find((item) => item.id === query.scenario) ?? null : null;
   if (query.scenario && !scenario) notices.push("Scénario demandé indisponible dans cet espace : le plan de base est affiché.");
@@ -64,7 +71,8 @@ export async function loadCashContext(slug: string, query: CrisisQuery) {
   const { source: _source, ...shown } = crisis;
   return {
     ...shown, notices, settings, settingsUnreadable, fecStart, fecReason, bankStart: bank,
-    plan, scenarioPlan: scenario ? buildScenarioPlan(plan, settings, scenario) : null,
+    plan, scenarioPlan: scenario ? buildScenarioPlan(plan, settings, scenario, { generated: generated.flows, overdue: generated.overdue }) : null,
+    generated,
     toPlan, openItems, supplierNet, prefill: prefillOf(query),
   };
 }

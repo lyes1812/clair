@@ -66,7 +66,7 @@ test("Cap 13 lot L3 : passif par créance, rapprochement balance âgée ↔ FEC 
   await expect(table.locator('tr[data-exigibility="payee"]')).toContainText("payée le 05/11/2026");
   await expect(table.locator("tr", { hasText: "Emprunt bancaire" })).toHaveAttribute("data-exigibility", "nd");
 
-  // Échéance et rang saisis pour l'emprunt : il sort en semaine 5, classé « sûreté ».
+  // Échéance et rang saisis pour l'emprunt : il sort en semaine 6 (semaine 1 = semaine de l'arrêté, du 26/10 au 01/11), classé « sûreté ».
   const loan = table.locator("tr", { hasText: "Emprunt bancaire" });
   await loan.locator('input[type="date"]').fill("2026-11-30");
   await loan.locator("select").selectOption("surete");
@@ -74,11 +74,60 @@ test("Cap 13 lot L3 : passif par créance, rapprochement balance âgée ↔ FEC 
   await expect(page.getByTestId("claims-form")).toContainText("Rangs et échéances des créances enregistrés", slow);
   await page.goto(crisis);
   await expect(page.getByTestId("claims-table").locator("tr", { hasText: "Emprunt bancaire" })).toHaveAttribute("data-exigibility", "semaine");
-  await expect(cents(page, "claims-schedule-s5")).toHaveAttribute("data-money-cents", "4900000");
+  await expect(cents(page, "claims-schedule-s6")).toHaveAttribute("data-money-cents", "4900000");
+  await expect(cents(page, "claims-schedule-s5")).toHaveAttribute("data-money-cents", "45000");
   await expect(page.getByTestId("claims-by-rank")).toContainText("Garanti par une sûreté");
   await page.getByTestId("crisis-claims").screenshot({ path: `${CAPTURES}/cap13-l3-passif.png` });
 
   // Autre date d'arrêté : la balance n'est pas utilisée et l'écran propose sa date.
   await page.goto(`/e/${slug}/studio-restructuring?vue=crisis&date=2026-10-30`);
   await expect(page.getByTestId("claims-aged-other-date")).toContainText("31/10/2026", slow);
+
+  // Lot L5 : le passif alimente le plan de base. Cas de référence écrit à la main : départ au 05/11/2026 sur les relevés
+  // (14 300,00 €), semaine 1 du 02/11 au 08/11. Créances à échoir : Delta 450,00 le 24/11 (S4), emprunt 49 000,00 le 30/11
+  // (S5), Gamma 300,00 le 20/12 (S7). Alpha (3 000,00, échue) reste gelée. Delta corrigée à 400,00, Gamma retirée :
+  // S4 13 900,00, S5 −35 100,00, rupture en semaine 5. Scénario : moratoire de 100 % sur l'emprunt, repris en 2 mensualités
+  // de 24 500,00 dès le 15/01/2027 (S11) : S5 13 900,00, S11 −10 600,00, 24 500,00 reportés après la semaine 13.
+  const cash = `/e/${slug}/studio-restructuring?vue=cash&date=2026-10-31`;
+  await page.goto(cash);
+  await expect(page.getByTestId("cash-tile-rupture")).toContainText("Aucune", slow);
+  await expect(page.getByTestId("cash-source-nd-clients")).toContainText("05/11/2026");
+  await page.getByTestId("cash-source-toggle-creances").getByRole("button", { name: "Ajouter au plan" }).click();
+  await expect(page.getByTestId("cash-source-creances")).toContainText("dans le plan de base", slow);
+  await expect(page.getByTestId("cash-source-creances")).toContainText(/Arriéré échu au 31\/10\/2026 : 3\s000,00/);
+  const weekly = (week: number) => page.locator(`[data-testid="cash-weeks-table"] tfoot td[data-week="${week}"] [data-money-cents]`);
+  await expect(weekly(4)).toHaveAttribute("data-money-cents", "1385000");
+  await expect(weekly(5)).toHaveAttribute("data-money-cents", "-3515000");
+  await expect(page.getByTestId("cash-tile-rupture")).toContainText("Semaine 5");
+
+  const lines = page.getByTestId("cash-generated-creances");
+  const delta = lines.locator("tr", { hasText: "FD-77" });
+  await delta.locator('input[name="amount"]').fill("400");
+  await delta.getByRole("button", { name: /^Corriger/ }).click();
+  await expect(weekly(4)).toHaveAttribute("data-money-cents", "1390000", slow);
+  await expect(lines.locator("tr", { hasText: "FD-77" })).toContainText("corrigé");
+  await lines.locator("tr", { hasText: "AC-3" }).getByRole("button", { name: /^Retirer/ }).click();
+  await expect(lines.locator("tr", { hasText: "AC-3" })).toContainText("retirée", slow);
+  await expect(page.getByTestId("cash-ignored")).toContainText("ligne calculée retirée par l’utilisateur");
+  await expect(weekly(7)).toHaveAttribute("data-money-cents", "-3510000");
+  await page.getByTestId("cash-generated").screenshot({ path: `${CAPTURES}/cap13-l5-lignes.png` });
+
+  await page.getByTestId("cash-scenario-form").locator("#cash-scenario-name").fill("Moratoire fictif");
+  await page.getByTestId("cash-scenario-form").getByRole("button", { name: "Créer le scénario" }).click();
+  await expect(page).toHaveURL(/scenario=[0-9a-f-]{36}/, slow);
+  await page.getByTestId("cash-measure-moratoire").locator("summary").click();
+  const mora = page.getByTestId("cash-measure-moratoire-form");
+  await mora.locator("#cash-mora-target").selectOption("liste");
+  await mora.locator("#cash-mora-percent").fill("100");
+  await mora.locator("#cash-mora-count").fill("2");
+  await mora.locator("#cash-mora-frequency").selectOption("monthly");
+  await mora.locator("#cash-mora-first").fill("2027-01-15");
+  await mora.getByTestId("cash-mora-claims").locator("label", { hasText: "Emprunt" }).locator("input").check();
+  await mora.getByRole("button", { name: "Ajouter le moratoire" }).click();
+  await expect(page.getByTestId("cash-measures-table")).toContainText("Moratoire · 100 % gelé de 1 créance", slow);
+  const scenario = (week: number) => page.locator(`[data-testid="cash-comparison-table"] tr[data-row="scenario"] td[data-week="${week}"] [data-money-cents]`);
+  await expect(scenario(5)).toHaveAttribute("data-money-cents", "1390000");
+  await expect(scenario(11)).toHaveAttribute("data-money-cents", "-1060000");
+  await expect(page.locator('[data-testid="cash-scenario-beyond"] [data-money-cents]').first()).toHaveAttribute("data-money-cents", "2450000");
+  await page.getByTestId("cash-scenario").screenshot({ path: `${CAPTURES}/cap13-l5-moratoire.png` });
 });
