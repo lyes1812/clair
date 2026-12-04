@@ -130,4 +130,18 @@ test("Cap 13 lot L3 : passif par créance, rapprochement balance âgée ↔ FEC 
   await expect(scenario(11)).toHaveAttribute("data-money-cents", "-1060000");
   await expect(page.locator('[data-testid="cash-scenario-beyond"] [data-money-cents]').first()).toHaveAttribute("data-money-cents", "2450000");
   await page.getByTestId("cash-scenario").screenshot({ path: `${CAPTURES}/cap13-l5-moratoire.png` });
+
+  // Lot L6 : tableau de bord, mêmes chiffres que la vue Trésorerie et que l'écran du scénario.
+  await page.goto(`/e/${slug}/studio-restructuring?vue=dashboard&date=2026-10-31`);
+  await expect(page.getByTestId("restructuring-tabs")).toContainText("Cap 13 · Tableau de bord", slow);
+  await expect(page.getByTestId("dashboard-tile-rupture")).toContainText("Semaine 5");
+  await expect(cents(page, "dashboard-tile-low")).toHaveAttribute("data-money-cents", "-3510000");
+  await expect(cents(page, "dashboard-tile-echu")).toHaveAttribute("data-money-cents", "300000");
+  await expect(page.getByTestId("dashboard-tile-ratio")).toContainText(/\d,\d\d/);
+  const scen = page.getByTestId("dashboard-scenarios-table").locator("tr", { hasText: "Moratoire fictif" });
+  await expect(scen.locator('[data-cell="rupture"]')).toContainText("Semaine 11");
+  await expect(scen.locator('[data-cell="beyond"] [data-money-cents]')).toHaveAttribute("data-money-cents", "2450000");
+  await expect(page.getByTestId("dashboard-creditors-table").locator('tr[data-rank="1"]')).toContainText("Emprunt bancaire");
+  await expect(page.getByTestId("dashboard-alerts")).toContainText("Balance âgée");
+  await page.screenshot({ path: `${CAPTURES}/cap13-l6-tableau-de-bord.png`, fullPage: true });
 });

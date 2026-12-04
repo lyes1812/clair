@@ -2,7 +2,7 @@ import ExcelJS from "exceljs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ auth: vi.fn(), load: vi.fn() }));
 vi.mock("@/lib/workspace", () => ({ requireWorkspace: mocks.auth }));
-vi.mock("@/lib/restructuring/crisis/cash-context", () => ({ loadCashContext: mocks.load }));
+vi.mock("@/lib/restructuring/crisis/dashboard-context", () => ({ loadDashboardContext: mocks.load }));
 import { buildWorkbook } from "@/lib/export/xlsx";
 import { buildCashPlan, buildScenarioPlan, emptyCashPlan, type CashFlow, type CashPlanSettings, type Scenario } from "@/lib/restructuring/crisis/cashplan";
 import { crisisWorkbook, type CrisisExportContext } from "@/lib/restructuring/crisis/export";

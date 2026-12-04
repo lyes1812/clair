@@ -4,6 +4,8 @@ import { RestructuringView } from "./RestructuringView";
 import { loadCashContext } from "@/lib/restructuring/crisis/cash-context";
 import { CrisisView } from "./CrisisView";
 import { CashPlanView } from "./CashPlanView";
+import { DashboardView } from "./DashboardView";
+import { loadDashboardContext } from "@/lib/restructuring/crisis/dashboard-context";
 import { GENERATED_SOURCES } from "@/lib/restructuring/crisis/cashplan";
 import { addCashFlowAction, addCashMeasureAction, adjustGeneratedLineAction, createCashScenarioAction, deleteCashFlowAction, deleteCashMeasureAction, deleteCashScenarioAction, saveCashStartAction, saveClaimsAction, saveCrisisRanksAction, saveExitAction, toggleCashSourceAction } from "./actions";
 import { addRestructuringHireAction } from "./hire-actions";
@@ -21,6 +23,7 @@ export default async function RestructuringPage({ params, searchParams }: {
     const crisis = await loadCrisisContext(slug, query);
     return <CrisisView {...crisis} saveRanks={crisis.canEdit ? saveCrisisRanksAction.bind(null, slug) : undefined} saveClaims={crisis.canEdit && !crisis.claimsUnreadable ? saveClaimsAction.bind(null, slug) : undefined} />;
   }
+  if (query.vue === "dashboard") return <DashboardView {...await loadDashboardContext(slug, query)} />;
   if (query.vue === "cash") {
     const cash = await loadCashContext(slug, query);
     const editable = cash.canEdit && !cash.settingsUnreadable;

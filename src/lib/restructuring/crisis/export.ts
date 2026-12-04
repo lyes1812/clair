@@ -3,13 +3,20 @@ import type { ColumnSpec, ExportCell, SheetSpec, WorkbookSpec } from "@/lib/expo
 import type { CashContext } from "./cash-context";
 import { DIRECTIONS, FLOW_CATEGORIES, GENERATED_SOURCES, RECURRENCES, START_SOURCE_LABELS, WEEK_COUNT, type PlanValue, type ScenarioPlan } from "./cashplan";
 import type { GeneratedPlan } from "./sources";
+import type { AvailableAssets, CrisisRatio, ScenarioRow, TopCreditor } from "./dashboard";
 import { DEBT_NATURES, RANKS, type Amount, type CrisisItem, type CrisisPosition } from "./model";
 
 // Cap 13, lot 3 — classeur Excel du dossier de crise : ce que montrent les deux vues, au centime, sans recalcul.
 // Une valeur absente sort « n.d. » avec sa raison, jamais zéro. Le détail par tiers porte des noms de créanciers :
 // l'export est réservé aux éditeurs et administrateurs de l'espace (contrôlé par la route).
 
-export type CrisisExportContext = Pick<CashContext, "workspaceName" | "exercise" | "asOf" | "position" | "plan" | "scenarioPlan" | "settings" | "fecStart" | "openItems" | "supplierNet"> & { generatedAt: string; generated?: GeneratedPlan };
+export type CrisisExportContext = Pick<CashContext, "workspaceName" | "exercise" | "asOf" | "position" | "plan" | "scenarioPlan" | "settings" | "fecStart" | "openItems" | "supplierNet"> & {
+  generatedAt: string; generated?: GeneratedPlan;
+  /** Lot L6 : tableau de bord (mêmes objets que l'écran). */
+  scenarios?: { rows: ScenarioRow[]; unavailable: string[] } | null;
+  assets?: AvailableAssets; ratio?: CrisisRatio;
+  creditors?: { top: TopCreditor[]; count: number; totalCents: number; topCents: number } | null;
+};
 type PositionValue = Extract<CrisisPosition, { kind: "value" }>;
 type ScenarioValue = Extract<ScenarioPlan, { kind: "value" }>;
 
@@ -42,8 +49,26 @@ function summary(ctx: CrisisExportContext): SheetSpec {
       [`Solde de fin de semaine ${WEEK_COUNT}`, plan.weeks[WEEK_COUNT - 1].closing, `Au ${formatDate(plan.horizonEnd)}`],
     );
   } else rows.push(["Plan de trésorerie à 13 semaines", { nd: plan.reason }, plan.reason]);
+  if (ctx.scenarios) {
+    for (const r of ctx.scenarios.rows.slice(1)) {
+      rows.push(
+        [`Scénario « ${r.name} » : point bas`, r.lowPoint.cents, `Fin de semaine ${r.lowPoint.week} · ${formatDate(r.lowPoint.to)}`],
+        [`Scénario « ${r.name} » : solde à la rupture`, r.rupture ? r.rupture.cents : "", r.rupture ? `Rupture en semaine ${r.rupture.week}, du ${formatDate(r.rupture.from)} au ${formatDate(r.rupture.to)}` : `Aucune rupture sur ${WEEK_COUNT} semaines`],
+        [`Scénario « ${r.name} » : reporté après la semaine ${WEEK_COUNT}`, r.beyondCents, r.inapplicable ? `${r.inapplicable} mesure(s) non appliquée(s)` : "Toujours dû, hors de l’horizon"],
+      );
+    }
+  }
+  if (ctx.assets) {
+    const a = ctx.assets;
+    rows.push(a.kind === "nd" ? ["Actif disponible", { nd: a.reason }, a.reason] : ["Actif disponible", a.totalCents, `Disponibilités ${(a.availableCents / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2 })} € + autorisation de découvert non tirée ${a.undrawnCents === null ? "non comptée (découvert autorisé non saisi)" : `${(a.undrawnCents / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2 })} €`}, au ${formatDate(a.asOf)}`]);
+  }
+  if (ctx.ratio) {
+    const r = ctx.ratio;
+    rows.push(r.kind === "nd" ? ["Actif disponible / passif exigible échu", { nd: r.reason }, r.reason] : ["Passif exigible échu", r.echuCents, "Créances échues à la date d’arrêté, hors charges à payer et factures payées depuis"]);
+    if (r.kind === "value") rows.push(["Actif disponible / passif exigible échu", "", `${(r.hundredths / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · indicateur seulement : appréciation juridique réservée au professionnel`]);
+  }
   const sp = ctx.scenarioPlan;
-  if (sp?.kind === "value") {
+  if (sp?.kind === "value" && !ctx.scenarios) {
     rows.push(
       [`Scénario « ${sp.scenario.name} » : point bas`, sp.plan.lowPoint.cents, `Fin de semaine ${sp.plan.lowPoint.week}`],
       [`Scénario « ${sp.scenario.name} » : écart sur le point bas`, sp.lowPointDelta, "Scénario − plan de base"],
@@ -174,6 +199,19 @@ function scenarioSheets(sp: ScenarioValue): SheetSpec[] {
   ];
 }
 
+function creditorsSheet(c: NonNullable<CrisisExportContext["creditors"]>): SheetSpec {
+  return {
+    name: "Premiers créanciers",
+    columns: [text("rank", "#", 6), text("creditor", "Créancier", 44), text("nature", "Nature", 26), text("rankLabel", "Rang", 30), eur("echu", "Échu EUR"), eur("aechoir", "À échoir EUR"), eur("nd", "Sans échéance EUR"), eur("total", "Total dû EUR")],
+    rows: [
+      ...c.top.map((g, i): ExportCell[] => [String(i + 1), g.creditor, g.natureLabel, g.rank === null ? "Non saisi" : g.rank === "mixte" ? "Mixte" : rankLabel(g.rank), g.echuCents, g.aEchoirCents, g.ndCents, g.totalCents]),
+      ["", `Dix premiers sur ${c.count} créanciers`, "", "", "", "", "", c.topCents],
+      ["", "Passif exigible", "", "", "", "", "", c.totalCents],
+    ],
+    note: "Créances du passif exigible (hors charges à payer et factures payées depuis) regroupées par nature et par créancier, classées par montant dû décroissant.",
+  };
+}
+
 const DEFINITIONS = [
   { term: "Disponibilités", definition: "Soldes débiteurs des comptes de banque, d’établissements financiers et de caisse (51 hors 519, 53, 54) à la date d’arrêté, à-nouveaux compris. Un compte créditeur est un découvert, classé en dette bancaire." },
   { term: "Dettes comptabilisées", definition: `Soldes créditeurs par nature : ${DEBT_NATURES.map((n) => `${n.label.toLowerCase()} (${n.accounts})`).join(" ; ")}. Échues et non échues confondues : ce n’est pas le passif exigible.` },
@@ -183,6 +221,8 @@ const DEFINITIONS = [
   { term: "Rupture", definition: "Première semaine dont le solde de fin passe sous le seuil : le découvert autorisé saisi, ou zéro s’il n’est pas saisi." },
   { term: "Report", definition: "Mesure de scénario : chaque occurrence d’un décaissement dans le plan est décalée d’un nombre de semaines." },
   { term: "Étalement", definition: "Mesure de scénario : les occurrences d’un décaissement dans le plan sont remplacées par des échéances égales ; le reliquat d’arrondi est porté par la dernière." },
+  { term: "Actif disponible", definition: "Soldes débiteurs des comptes de banque et de caisse du FEC à la date d’arrêté, plus l’autorisation de découvert saisie et non tirée (découvert autorisé − découverts tirés). Sans découvert autorisé saisi, aucune autorisation n’est comptée." },
+  { term: "Actif disponible / passif exigible échu", definition: "Indicateur arrondi au centième. L’état de cessation des paiements est une appréciation juridique réservée au professionnel." },
   { term: "Lignes calculées", definition: "Créances du passif à échoir dans les 13 semaines (à leur échéance, l’arriéré échu restant gelé) ; flux d’un même tiers et d’une même catégorie bancaire sur au moins 3 des 6 mois précédents (médiane des totaux mensuels, jour médian) ; encaissements clients des 13 dernières semaines divisés par 13, chaque dimanche." },
   { term: "Moratoire", definition: "Mesure de scénario : une part (en %) des créances du passif visées (toutes les chirographaires, ou une liste : fournisseurs, emprunts…), est gelée puis reprise en échéances égales ; le reste est payé à l’échéance." },
   { term: "Délais URSSAF ou fiscaux", definition: "Mesure de scénario : l’arriéré échu et/ou les créances à échoir de l’organisme sont remplacés par des mensualités égales. Le délai accordé est une hypothèse." },
@@ -207,6 +247,7 @@ export function crisisWorkbook(ctx: CrisisExportContext): WorkbookSpec | null {
       summary(ctx),
       ...(ctx.position.kind === "value" ? positionSheets(ctx.position) : []),
       ...(plan ? planSheets(ctx, plan) : []),
+      ...(ctx.creditors ? [creditorsSheet(ctx.creditors)] : []),
       ...(sp ? scenarioSheets(sp) : []),
     ],
     sources: [
