@@ -4,7 +4,8 @@ import { RestructuringView } from "./RestructuringView";
 import { loadCashContext } from "@/lib/restructuring/crisis/cash-context";
 import { CrisisView } from "./CrisisView";
 import { CashPlanView } from "./CashPlanView";
-import { addCashFlowAction, addCashMeasureAction, createCashScenarioAction, deleteCashFlowAction, deleteCashMeasureAction, deleteCashScenarioAction, saveCashStartAction, saveClaimsAction, saveCrisisRanksAction, saveExitAction } from "./actions";
+import { GENERATED_SOURCES } from "@/lib/restructuring/crisis/cashplan";
+import { addCashFlowAction, addCashMeasureAction, adjustGeneratedLineAction, createCashScenarioAction, deleteCashFlowAction, deleteCashMeasureAction, deleteCashScenarioAction, saveCashStartAction, saveClaimsAction, saveCrisisRanksAction, saveExitAction, toggleCashSourceAction } from "./actions";
 import { addRestructuringHireAction } from "./hire-actions";
 import { canonicalJson, sha256 } from "@/lib/crypto";
 
@@ -32,7 +33,11 @@ export default async function RestructuringPage({ params, searchParams }: {
     };
     return <CashPlanView {...cash} addFlow={editable ? addCashFlowAction.bind(null, slug) : undefined} saveStart={editable ? saveCashStartAction.bind(null, slug) : undefined}
       deleteFlow={editable ? Object.fromEntries(cash.settings.flows.map((flow) => [flow.id, deleteCashFlowAction.bind(null, slug, flow.id)])) : undefined}
-      scenarioActions={editable ? scenarioActions : undefined} />;
+      scenarioActions={editable ? scenarioActions : undefined}
+      sourceActions={editable ? {
+        toggle: Object.fromEntries(GENERATED_SOURCES.map((g) => [g.id, toggleCashSourceAction.bind(null, slug, g.id, !cash.settings.generated.sources[g.id])])),
+        adjust: Object.fromEntries(cash.generated.flows.map((line) => [line.id, adjustGeneratedLineAction.bind(null, slug, line.id)])),
+      } : undefined} />;
   }
   const context = await loadRestructuringContext(slug, query);
   const versions = Object.fromEntries(context.proposal?.hypotheses.filter((h) => h.kind === "depart").map((h) => [h.id, sha256(canonicalJson(h))]) ?? []);

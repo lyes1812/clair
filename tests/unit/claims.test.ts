@@ -9,8 +9,8 @@ import { agedCsv } from "@/lib/aged/fixture";
 // Cap 13, lot L3. FEC fictif du lot L1 + balance âgée fictive au 31/10/2026 (src/lib/aged/fixture.ts), calcul à la main :
 //   passif = balance 4 450,00 + emprunt 164 49 000,00 + TVA collectée 445710 1 000,00 = 54 450,00 €
 //   = dettes FEC 54 000,00 − fournisseurs couverts 4 000,00 + balance 4 450,00.
-//   Exigibilité au 31/10 : Alpha échu 3 000,00 ; Œuvre payée le 05/11 (virement « AC-1 », 700,00) ; Gamma semaine 7 ;
-//   Delta semaine 4 ; 164 et 445710 n.d. (aucune échéance).
+//   Exigibilité au 31/10 : Alpha échu 3 000,00 ; Œuvre payée le 05/11 (virement « AC-1 », 700,00) ; Gamma semaine 8 ;
+//   Delta semaine 5 ; 164 et 445710 n.d. (aucune échéance).
 const asOf = "2026-10-31";
 const parsed = parseFec(companyFecBytes());
 const lines: CrisisLine[] = parsed.lines.map((l) => ({ accountId: l.accountId, accountName: l.accountName, auxiliary: l.auxiliaryAccount, auxiliaryLabel: l.auxiliaryLabel, date: l.entryDate, debitCents: l.debitCents, creditCents: l.creditCents }));
@@ -49,8 +49,8 @@ describe("passif par créance : cas de référence", () => {
 
   it("exigibilité : échu, semaines, n.d. sans échéance, payée depuis (règle 1 sur le virement)", () => {
     expect(by("Fournisseur fictif Alpha").exigibility).toEqual({ kind: "echu" });
-    expect(by("Fournisseur fictif Gamma").exigibility).toEqual({ kind: "semaine", week: 7 });
-    expect(by("Fournisseur fictif Delta").exigibility).toEqual({ kind: "semaine", week: 4 });
+    expect(by("Fournisseur fictif Gamma").exigibility).toEqual({ kind: "semaine", week: 8 });
+    expect(by("Fournisseur fictif Delta").exigibility).toEqual({ kind: "semaine", week: 5 });
     expect(by("Emprunt bancaire").exigibility).toMatchObject({ kind: "nd" });
     const oeuvre = by("Fournisseur fictif Œuvre");
     expect(oeuvre.exigibility).toEqual({ kind: "payee", date: "2026-11-05" });
@@ -58,8 +58,8 @@ describe("passif par créance : cas de référence", () => {
     // Le débit du 20/10 est antérieur à la date d'arrêté : il ne paie rien « depuis ».
     expect(by("Fournisseur fictif Delta").paid).toBeNull();
     expect(v.totals).toMatchObject({ echuCents: 300_000, ndCents: 5_000_000, payeeCents: 70_000, exigibleCents: 5_375_000, auDelaCents: 0, nonExigibleCents: 0 });
-    expect(v.totals.weeks[3]).toBe(45_000);
-    expect(v.totals.weeks[6]).toBe(30_000);
+    expect(v.totals.weeks[4]).toBe(45_000);
+    expect(v.totals.weeks[7]).toBe(30_000);
   });
 
   it("rapprochement FEC : Alpha par la règle 2 (tiers, montant, date) ; montants différents non rapprochés", () => {
@@ -88,7 +88,7 @@ describe("saisies par créance", () => {
     const v = buildClaims({ asOf, position, invoices, supplierLines, bankDebits: [], ranks, overrides: { [loan]: { rank: "surete", dueDate: "2026-11-30" } } });
     if (v.kind !== "value") throw new Error();
     const c = v.claims.find((x) => x.key === loan)!;
-    expect(c).toMatchObject({ rank: "surete", rankOrigin: "creance", dueDate: "2026-11-30", dueOrigin: "saisie", exigibility: { kind: "semaine", week: 5 } });
+    expect(c).toMatchObject({ rank: "surete", rankOrigin: "creance", dueDate: "2026-11-30", dueOrigin: "saisie", exigibility: { kind: "semaine", week: 6 } });
     expect(v.unranked).toBe(1);
   });
 
@@ -117,18 +117,19 @@ describe("saisies par créance", () => {
 describe("règles élémentaires", () => {
   it("échéance → exigibilité et tranche d'âge (jour J compris dans l'échu)", () => {
     expect(exigibilityOf("2026-10-31", asOf)).toEqual({ kind: "echu" });
-    expect(exigibilityOf("2026-11-07", asOf)).toEqual({ kind: "semaine", week: 1 });
-    // 31/10/2026 est un samedi : semaine 1 = lundi 02/11 au dimanche 08/11, le dimanche 01/11 y est rattaché.
+    // 31/10/2026 est un samedi : semaine 1 = lundi 26/10 au dimanche 01/11 (semaine qui contient l'arrêté).
+    expect(weekStartOf(asOf, 1)).toBe("2026-10-26");
     expect(exigibilityOf("2026-11-01", asOf)).toEqual({ kind: "semaine", week: 1 });
-    expect(exigibilityOf("2026-11-08", asOf)).toEqual({ kind: "semaine", week: 1 });
-    expect(exigibilityOf("2026-11-09", asOf)).toEqual({ kind: "semaine", week: 2 });
-    expect(exigibilityOf("2027-01-31", asOf)).toEqual({ kind: "semaine", week: 13 }); // dimanche de la semaine 13
-    expect(exigibilityOf("2027-02-01", asOf)).toEqual({ kind: "au_dela" });
+    expect(exigibilityOf("2026-11-02", asOf)).toEqual({ kind: "semaine", week: 2 });
+    expect(exigibilityOf("2026-11-08", asOf)).toEqual({ kind: "semaine", week: 2 });
+    expect(exigibilityOf("2026-11-09", asOf)).toEqual({ kind: "semaine", week: 3 });
+    expect(exigibilityOf("2027-01-24", asOf)).toEqual({ kind: "semaine", week: 13 }); // dimanche de la semaine 13
+    expect(exigibilityOf("2027-01-25", asOf)).toEqual({ kind: "au_dela" });
     // Date d'arrêté un lundi : la semaine 1 commence ce lundi même.
     expect(weekStartOf("2026-11-02", 1)).toBe("2026-11-02");
     expect(exigibilityOf("2026-11-08", "2026-11-02")).toEqual({ kind: "semaine", week: 1 });
     expect(exigibilityOf("2026-11-09", "2026-11-02")).toEqual({ kind: "semaine", week: 2 });
-    expect(weekStartOf(asOf, 13)).toBe("2027-01-25");
+    expect(weekStartOf(asOf, 13)).toBe("2027-01-18");
     expect(agingOf("2026-10-01", asOf)).toBe("0_30");
     expect(agingOf("2026-09-30", asOf)).toBe("31_60");
     expect(agingOf(null, asOf)).toBe("nd");

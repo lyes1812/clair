@@ -1,14 +1,15 @@
 import { formatDate } from "@/lib/dates";
 import type { ColumnSpec, ExportCell, SheetSpec, WorkbookSpec } from "@/lib/export/xlsx";
 import type { CashContext } from "./cash-context";
-import { DIRECTIONS, FLOW_CATEGORIES, RECURRENCES, START_SOURCE_LABELS, WEEK_COUNT, type PlanValue, type ScenarioPlan } from "./cashplan";
+import { DIRECTIONS, FLOW_CATEGORIES, GENERATED_SOURCES, RECURRENCES, START_SOURCE_LABELS, WEEK_COUNT, type PlanValue, type ScenarioPlan } from "./cashplan";
+import type { GeneratedPlan } from "./sources";
 import { DEBT_NATURES, RANKS, type Amount, type CrisisItem, type CrisisPosition } from "./model";
 
 // Cap 13, lot 3 — classeur Excel du dossier de crise : ce que montrent les deux vues, au centime, sans recalcul.
 // Une valeur absente sort « n.d. » avec sa raison, jamais zéro. Le détail par tiers porte des noms de créanciers :
 // l'export est réservé aux éditeurs et administrateurs de l'espace (contrôlé par la route).
 
-export type CrisisExportContext = Pick<CashContext, "workspaceName" | "exercise" | "asOf" | "position" | "plan" | "scenarioPlan" | "settings" | "fecStart" | "openItems" | "supplierNet"> & { generatedAt: string };
+export type CrisisExportContext = Pick<CashContext, "workspaceName" | "exercise" | "asOf" | "position" | "plan" | "scenarioPlan" | "settings" | "fecStart" | "openItems" | "supplierNet"> & { generatedAt: string; generated?: GeneratedPlan };
 type PositionValue = Extract<CrisisPosition, { kind: "value" }>;
 type ScenarioValue = Extract<ScenarioPlan, { kind: "value" }>;
 
@@ -118,7 +119,7 @@ function planSheets(ctx: CrisisExportContext, plan: PlanValue): SheetSpec[] {
   const floor = plan.floor.source === "decouvert" ? "le découvert autorisé saisi" : "zéro (découvert autorisé non saisi)";
   return [
     weeksSheet("Plan 13 semaines", plan, `Semaines calendaires du lundi au dimanche ; départ au ${formatDate(plan.start.date)}. Seuls les flux datés après la date de départ comptent. Seuil de rupture : ${floor}. Le solde est lu en fin de semaine.`),
-    traceSheet("Détail des flux du plan", plan, "Chaque montant du plan remonte à une ligne saisie dans Clair et à sa date."),
+    traceSheet("Détail des flux du plan", plan, "Chaque montant du plan remonte à une ligne saisie dans Clair, ou à une ligne calculée (onglet « Lignes calculées »), et à sa date."),
     {
       name: "Flux saisis",
       columns: [text("label", "Libellé", 44), text("category", "Catégorie", 24), text("direction", "Sens", 16), text("recurrence", "Fréquence", 18), { key: "date", header: "Date ou première date", kind: "date", width: 22 }, { key: "until", header: "Jusqu’au", kind: "date", width: 14 }, eur("amount", "Montant EUR"), text("observations", "Observations", 70)],
@@ -128,7 +129,31 @@ function planSheets(ctx: CrisisExportContext, plan: PlanValue): SheetSpec[] {
       ]),
       note: "Montant toujours positif ; le sens fait le signe. Une ligne hors du plan n’est ni déplacée ni reportée automatiquement.",
     },
+    ...generatedSheet(ctx, ignored),
   ];
+}
+
+/** Lignes calculées (L5) des sources ajoutées au plan, avec leur calcul et la correction éventuelle de l'utilisateur. */
+function generatedSheet(ctx: CrisisExportContext, ignored: Map<string, string>): SheetSpec[] {
+  const g = ctx.settings.generated;
+  const on = GENERATED_SOURCES.filter((s) => g.sources[s.id]);
+  if (!on.length || !ctx.generated) return [];
+  const rows: ExportCell[][] = [];
+  for (const source of on) {
+    const note = ctx.generated.notes.find((n) => n.source === source.id);
+    if (note?.kind === "nd") rows.push([source.label, "", "", "", "", "", "", { nd: note.reason ?? "Non calculable." }, "", "", ""]);
+    for (const f of ctx.generated.flows.filter((line) => line.source === source.id).sort((a, b) => a.date.localeCompare(b.date) || a.label.localeCompare(b.label))) {
+      const adj = g.adjustments[f.id];
+      const status = adj?.removed ? "Retirée par l’utilisateur" : ignored.has(f.id) ? `Hors du plan : ${ignored.get(f.id)}` : adj?.amountCents !== undefined ? "Dans le plan, montant corrigé" : "Dans le plan";
+      rows.push([source.label, f.label, FLOW_CATEGORIES.find((c) => c.id === f.category)!.label, DIRECTIONS.find((d) => d.id === f.direction)!.label, RECURRENCES.find((r) => r.id === f.recurrence)!.label, f.date, f.until ?? "", f.amountCents, adj?.removed ? "" : adj?.amountCents ?? f.amountCents, status, f.basis]);
+    }
+  }
+  return [{
+    name: "Lignes calculées",
+    columns: [text("source", "Source", 34), text("label", "Ligne", 44), text("category", "Catégorie", 20), text("direction", "Sens", 14), text("recurrence", "Fréquence", 16), { key: "date", header: "Date ou première date", kind: "date", width: 20 }, { key: "until", header: "Jusqu’au", kind: "date", width: 14 }, eur("computed", "Montant calculé EUR"), eur("kept", "Montant retenu EUR"), text("status", "Statut", 30), text("basis", "Calcul", 90)],
+    rows,
+    note: "Lignes recalculées à chaque lecture depuis le passif et les relevés bancaires catégorisés ; seules les corrections de l’utilisateur sont enregistrées.",
+  }];
 }
 
 function scenarioSheets(sp: ScenarioValue): SheetSpec[] {
@@ -158,6 +183,9 @@ const DEFINITIONS = [
   { term: "Rupture", definition: "Première semaine dont le solde de fin passe sous le seuil : le découvert autorisé saisi, ou zéro s’il n’est pas saisi." },
   { term: "Report", definition: "Mesure de scénario : chaque occurrence d’un décaissement dans le plan est décalée d’un nombre de semaines." },
   { term: "Étalement", definition: "Mesure de scénario : les occurrences d’un décaissement dans le plan sont remplacées par des échéances égales ; le reliquat d’arrondi est porté par la dernière." },
+  { term: "Lignes calculées", definition: "Créances du passif à échoir dans les 13 semaines (à leur échéance, l’arriéré échu restant gelé) ; flux d’un même tiers et d’une même catégorie bancaire sur au moins 3 des 6 mois précédents (médiane des totaux mensuels, jour médian) ; encaissements clients des 13 dernières semaines divisés par 13, chaque dimanche." },
+  { term: "Moratoire", definition: "Mesure de scénario : une part (en %) des créances du passif visées (toutes les chirographaires, ou une liste : fournisseurs, emprunts…), est gelée puis reprise en échéances égales ; le reste est payé à l’échéance." },
+  { term: "Délais URSSAF ou fiscaux", definition: "Mesure de scénario : l’arriéré échu et/ou les créances à échoir de l’organisme sont remplacés par des mensualités égales. Le délai accordé est une hypothèse." },
   { term: "Reporté après la semaine 13", definition: "Décaissements que les mesures font sortir de l’horizon. Ils restent dus." },
 ];
 
@@ -183,7 +211,7 @@ export function crisisWorkbook(ctx: CrisisExportContext): WorkbookSpec | null {
     ],
     sources: [
       { label: "FEC appliqué dans Données", detail: ctx.exercise ? `${ctx.exercise.filename} ; exercice du ${formatDate(ctx.exercise.firstDate)} au ${formatDate(ctx.exercise.lastDate)} ; un seul exercice lu.` : "Aucun FEC appliqué : trésorerie et dettes n.d.", syncedAt: null, status: ctx.exercise ? "Lecture appliquée" : "Absent" },
-      { label: "Plan de trésorerie saisi dans Clair", detail: `${ctx.settings.flows.length} ligne(s) de flux, ${ctx.settings.scenarios.length} scénario(s), révision ${ctx.settings.revision}. ${ctx.settings.start ? "Solde de départ saisi." : plan?.start.source === "releve" ? "Solde de départ lu dans les relevés bancaires." : "Solde de départ lu dans le FEC."}`, syncedAt: null, status: plan ? "Calculé à la demande" : "Non calculable" },
+      { label: "Plan de trésorerie saisi dans Clair", detail: `${ctx.settings.flows.length} ligne(s) de flux, ${GENERATED_SOURCES.filter((g) => ctx.settings.generated.sources[g.id]).length} source(s) de lignes calculées, ${ctx.settings.scenarios.length} scénario(s), révision ${ctx.settings.revision}. ${ctx.settings.start ? "Solde de départ saisi." : plan?.start.source === "releve" ? "Solde de départ lu dans les relevés bancaires." : "Solde de départ lu dans le FEC."}`, syncedAt: null, status: plan ? "Calculé à la demande" : "Non calculable" },
     ],
     definitions: DEFINITIONS,
   };

@@ -78,6 +78,18 @@ describe("Cap 13 : classeur du dossier de crise", () => {
     expect(base.sheets.some((s) => s.name.startsWith("Scénario"))).toBe(false);
     expect(base.filters.find((f) => f.label === "Scénario")?.value).toBe("Plan de base seul");
   });
+  it("lignes calculées : onglet présent si une source est ajoutée, montant calculé et retenu, statut et calcul", () => {
+    const g = (id: string, amountCents: number) => ({ id, label: `Créance fictive ${id}`, category: "suppliers" as const, direction: "out" as const, amountCents, date: "2026-03-20", recurrence: "once" as const, until: null, source: "creances" as const, basis: "Échéance lue dans la balance âgée." });
+    const generated = { flows: [g("g-c-a", 300_000), g("g-c-b", 100_000), g("g-c-c", 50_000)], notes: [{ source: "creances" as const, kind: "value" as const, reason: null, notes: [] }, { source: "clients" as const, kind: "nd" as const, reason: "Historique bancaire trop court.", notes: [] }], overdue: [] };
+    const settings: CashPlanSettings = { ...context().settings, generated: { sources: { creances: true, recurrences: false, clients: true }, adjustments: { "g-c-b": { amountCents: 80_000 }, "g-c-c": { removed: true } } } };
+    const spec = crisisWorkbook(context({ settings, generated }))!;
+    const rows = sheet(spec, "Lignes calculées").rows;
+    expect(rows.find((r) => r[1] === "Créance fictive g-c-a")!.slice(7, 10)).toEqual([300_000, 300_000, "Dans le plan"]);
+    expect(rows.find((r) => r[1] === "Créance fictive g-c-b")!.slice(7, 10)).toEqual([100_000, 80_000, "Dans le plan, montant corrigé"]);
+    expect(rows.find((r) => r[1] === "Créance fictive g-c-c")!.slice(8, 10)).toEqual(["", "Retirée par l’utilisateur"]);
+    expect(rows.find((r) => r[0].toString().startsWith("Encaissements clients"))![7]).toEqual({ nd: "Historique bancaire trop court." });
+    expect(crisisWorkbook(context({ generated }))!.sheets.some((s) => s.name === "Lignes calculées")).toBe(false);
+  });
   it("une partie n.d. reste n.d. avec sa raison ; rien à exporter quand tout est n.d.", () => {
     const noFec = crisisWorkbook(context({ position: { kind: "nd", reason: "Aucun FEC appliqué dans Données." }, exercise: null, asOf: null }))!;
     expect(row(noFec, "Synthèse", "Trésorerie et dettes à date")[1]).toEqual({ nd: "Aucun FEC appliqué dans Données." });

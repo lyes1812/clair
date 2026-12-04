@@ -26,7 +26,7 @@ export async function loadCrisisContext(slug: string, query: CrisisQuery) {
  * Lot L3 : passif par créance. La balance âgée n'est utilisée que si elle est arrêtée à la date d'arrêté affichée ;
  * sinon les créances viennent du seul FEC et l'écran propose la date de la balance.
  */
-async function readClaims(workspaceId: string, source: { syncId: string; filename: string } | null, crisis: Pick<Awaited<ReturnType<typeof readCrisis>>, "asOf" | "position" | "ranks" | "exercise">) {
+export async function readClaims(workspaceId: string, source: { syncId: string; filename: string } | null, crisis: Pick<Awaited<ReturnType<typeof readCrisis>>, "asOf" | "position" | "ranks" | "exercise">) {
   const empty = { claims: { kind: "nd", reason: "Position non disponible." } as ClaimsView, aged: null as AgedInfo | null, claimNotices: [] as string[], claimsUnreadable: false };
   if (!source || !crisis.asOf || crisis.position.kind === "nd") return empty;
   const asOf = crisis.asOf;

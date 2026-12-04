@@ -6,6 +6,7 @@ vi.mock("@/lib/fec/import", () => ({ fecCoverage: mocks.coverage }));
 vi.mock("@/lib/restructuring/crisis/store", () => ({ readCrisisLines: mocks.lines, getCashPlan: mocks.plan, updateCashPlan: mocks.update, readSupplierLines: mocks.suppliers, CashPlanError }));
 vi.mock("@/lib/bank/store", () => ({ readBankLedger: mocks.bank }));
 vi.mock("@/lib/aged/store", () => ({ readAgedBalance: mocks.aged }));
+vi.mock("@/lib/bank/categorization-context", () => ({ loadCategorization: async () => ({ flows: [], settings: null, unreadable: false, iaReady: false, stats: null }) }));
 vi.mock("@/lib/settings", () => ({ getSetting: mocks.setting, setSetting: mocks.set }));
 vi.mock("@/lib/budget/store", () => ({ getScenario: vi.fn(), applyChanges: vi.fn() }));
 vi.mock("@/lib/events", () => ({ recordEvent: vi.fn() }));

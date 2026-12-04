@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildCashPlan, buildScenarioPlan, emptyCashPlan, flowFromForm, measureFromForm, mondayOf, occurrences, openSupplierItems, parseCashPlan, scenarioNameFromForm, startFromForm,
+  buildCashPlan, buildScenarioPlan, emptyCashPlan, emptyGenerated, flowFromForm, measureFromForm, mondayOf, occurrences, openSupplierItems, parseCashPlan, scenarioNameFromForm, startFromForm,
   type CashFlow, type CashPlanSettings, type Measure, type PlanStart, type Scenario, type SupplierLine,
 } from "@/lib/restructuring/crisis/cashplan";
 
@@ -90,13 +90,15 @@ describe("Cap 13 : trésorerie à 13 semaines, plan de base", () => {
 describe("Cap 13 : paramètre stocké et saisies du plan", () => {
   const stored = { revision: 3, start: { date: "2026-03-04", cents: -1200 }, overdraftCents: 500_000, flows: [FLOWS[0], FLOWS[6]] };
   it("lecture stricte : une valeur invalide rend l’ensemble illisible", () => {
-    expect(parseCashPlan(stored)).toEqual({ ...stored, scenarios: [] }); // plan enregistré avant les scénarios
+    expect(parseCashPlan(stored)).toEqual({ ...stored, scenarios: [], generated: emptyGenerated() }); // plan enregistré avant les scénarios et L5
     expect(parseCashPlan(emptyCashPlan())).toEqual(emptyCashPlan());
     for (const broken of [
       { ...stored, flows: [{ ...FLOWS[0], amountCents: 0 }] }, { ...stored, flows: [{ ...FLOWS[0], category: "inconnue" }] },
       { ...stored, flows: [FLOWS[0], FLOWS[0]] }, { ...stored, flows: [{ ...FLOWS[0], until: "2026-12-31" }] },
       { ...stored, flows: [{ ...FLOWS[6], until: "2026-03-01" }] }, { ...stored, overdraftCents: -1 }, { ...stored, start: { date: "2026-02-30", cents: 0 } },
       { ...stored, revision: -1 }, { ...stored, flows: [{ ...FLOWS[0], amountCents: 100_000_000_001 }] }, null, [],
+      { ...stored, generated: { sources: { creances: true }, adjustments: {} } }, { ...stored, generated: { ...emptyGenerated(), adjustments: { "g-x": { removed: false } } } },
+      { ...stored, generated: { ...emptyGenerated(), adjustments: { "g-x": { amountCents: 0 } } } }, { ...stored, generated: { ...emptyGenerated(), adjustments: { "g-x": {} } } },
     ]) expect(parseCashPlan(broken)).toBeNull();
   });
   const form = (entries: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(entries)) f.set(k, v); return f; };
