@@ -22,6 +22,7 @@ function Value({ value, kind }: { value: ExportCell; kind: string }) {
 function AutomaticTable({ table }: { table: ComplementTable }) {
   return <article className="cx-complement-auto" id={`cx-complement-${table.id}`} data-testid={`cx-complement-auto-${table.id}`}>
     <div className="cx-complement-heading"><h4>{table.title}</h4><span className="tag">Source existante</span></div>
+    {table.status === "Observé à la lecture" && table.sourceDate && <p className="tile-foot">Caractéristiques lues dans PayFit le {table.sourceDate} ; aucun historique reconstitué.</p>}
     {table.rows.length > 0 && <div className="cx-complement-scroll"><table><caption className="sr-only">{table.title}</caption><thead><tr>{table.columns.map(c => <th key={c.label} scope="col">{c.label}</th>)}</tr></thead><tbody>{table.rows.map((row, i) => <tr key={i}>{row.map((v, j) => <td key={j}><Value value={v} kind={table.columns[j]?.kind ?? "text"} /></td>)}</tr>)}</tbody></table></div>}
     {table.reason && <p className="tile-foot"><strong>Vigilance :</strong> {table.reason}</p>}
     <details className="cx-complement-source"><summary>Définition et source</summary><p>{table.definition}</p><p>Source : {table.source}</p>{table.sourceDate && <p>Date de référence : {table.sourceDate}</p>}</details>
@@ -39,6 +40,10 @@ function DeclaredEntry({ entry, ctx, reason }: { entry: ComplementEntry; ctx: Cr
 export default async function CroiseeComplementPanel({ ctx }: { ctx: CroiseeContext }) {
   const model = await loadCroiseeComplements(ctx);
   const definitions = COMPLEMENT_DEFINITIONS.filter(d => d.chapter === ctx.chapter.id);
+  const metricByTable: Record<string, string> = { "payfit-sexe": "effectifs-sexe", "payfit-statut-conventionnel": "effectifs-csp", "payfit-essai": "effectifs-essai", "payfit-motifs-sortie": "effectifs-motifs" };
+  const automaticMetrics = new Set(model.tables.filter(table => table.status === "Observé à la lecture").flatMap(table => metricByTable[table.id] ? [metricByTable[table.id]] : []));
+  const optionalDefinitions = definitions.filter(definition => automaticMetrics.has(definition.id) && !model.entries.some(entry => entry.metric === definition.id));
+  const declaredDefinitions = definitions.filter(definition => !optionalDefinitions.includes(definition));
   const company = ctx.workspace.company?.id;
   const scope = model.scope;
   const visibility = model.visibility;
@@ -53,8 +58,8 @@ export default async function CroiseeComplementPanel({ ctx }: { ctx: CroiseeCont
     {["synthese", "fixe-variable", "effets"].includes(ctx.chapter.id) && <p className="cx-complement-links"><a href={companyAddress(`/e/${ctx.slug}/studio-rh/masse-salariale#actual-non-recurring`, company)}>Gérer les éléments non récurrents réels</a></p>}
     {ctx.chapter.id === "absences" && <p className="cx-complement-links"><a href={ctx.href({ chapitre: "paie-compta" })}>Consulter les provisions en Paie &amp; comptabilité</a></p>}
     {definitions.length > 0 && <>
-      <p className="tile-foot">Les données ci-dessous sont déclarées et sourcées. Elles restent distinctes des calculs de Clair et ne sont ajoutées ni à la masse salariale ni au scénario.</p>
-      <div className="cx-complement-declarations">{definitions.map(d => {
+      {declaredDefinitions.length > 0 && <p className="tile-foot">Les données ci-dessous sont déclarées et sourcées. Elles restent distinctes des calculs de Clair et ne sont ajoutées ni à la masse salariale ni au scénario.</p>}
+      <div className="cx-complement-declarations">{declaredDefinitions.map(d => {
         const entries = model.entries.filter(e => e.metric === d.id);
         const entryScope = scope ? d.id === "commentaire" ? { ...scope, from: scope.to } : scope : null;
         return <article className="cx-complement-declaration" key={d.id} id={`cx-complement-${d.id}`}>
@@ -63,6 +68,7 @@ export default async function CroiseeComplementPanel({ ctx }: { ctx: CroiseeCont
           {editable && entryScope && <details className="cx-complement-editor"><summary>{d.id === "commentaire" ? "Ajouter un commentaire du mois" : "Ajouter une donnée sourcée"}</summary><p className="tile-foot">{d.definition} Une valeur vide reste non renseignée ; zéro doit être explicite.</p><CroiseeComplementForm slug={ctx.slug} company={company!} chapter={ctx.chapter.id} scope={entryScope} revision={model.document!.revision} definition={d} /></details>}
         </article>;
       })}</div>
+      {editable && scope && optionalDefinitions.length > 0 && <details className="cx-complement-editor"><summary>Ajouter un complément aux données PayFit</summary><p className="tile-foot">La saisie reste distincte de la source automatique ; aucune donnée PayFit n’est remplacée.</p>{optionalDefinitions.map(definition => <section key={definition.id}><h4>{definition.label}</h4><CroiseeComplementForm slug={ctx.slug} company={company!} chapter={ctx.chapter.id} scope={scope} revision={model.document!.revision} definition={definition} /></section>)}</details>}
       {editable && scope && <><details className="cx-complement-source"><summary>Codes des indicateurs pour l’import</summary><ul>{definitions.map(d => <li key={d.id}><code>{d.id}</code> — {d.label} · unités : {d.units.join(", ")}</li>)}</ul></details><CroiseeComplementImport slug={ctx.slug} company={company!} chapter={ctx.chapter.id} scope={ctx.chapter.id === "synthese" ? { ...scope, from: scope.to } : scope} revision={model.document!.revision} /></>}
     </>}
   </section>;

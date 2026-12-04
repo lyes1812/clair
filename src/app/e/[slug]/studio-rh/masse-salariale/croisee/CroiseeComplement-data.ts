@@ -12,13 +12,15 @@ import { buildRcPayslipPeriod } from "@/lib/payroll/rc-payslips";
 import { buildActualNonRecurring } from "@/lib/payroll/non-recurring";
 import { resolveLiveNonRecurring } from "@/lib/payroll/live-non-recurring";
 import { rcCostsCoveredByPayroll } from "@/lib/payroll/rc-cost-coverage";
-import { applicableBirthDates, getDemography } from "@/lib/rh/demography-store";
+import { getDemography } from "@/lib/rh/demography-store";
+import { loadPyramidBirthDates } from "@/lib/rh/pyramid-birth-dates";
 import { completedYears, pyramidOf } from "@/lib/rh/pyramid";
 import { headcountAt } from "@/lib/rh/headcount";
 import { hireKey, project } from "@/lib/budget/engine";
 import type { Hypothesis } from "@/lib/budget/types";
 import type { ExportCell } from "@/lib/export/xlsx";
 import type { CroiseeContext } from "./context";
+import { loadCroiseePayfitTables } from "./CroiseePayfit-data";
 
 const nd = (reason: string): ExportCell => ({ nd: reason });
 const column = (label: string, kind: ComplementTable["columns"][number]["kind"] = "text") => ({ label, kind });
@@ -48,13 +50,13 @@ async function realNonRecurring(ctx: CroiseeContext): Promise<ComplementTable> {
 }
 
 async function demographicTables(ctx: CroiseeContext): Promise<ComplementTable[]> {
-  const source = "Référentiel RH et dates complémentaires de Pyramide, société affichée";
+  const source = "Référentiel RH, dates PayFit et compléments documentés de Pyramide, société affichée";
   if (!ctx.period || ctx.service.value !== undefined) return [blocked("pyramide", "Âges et durée des contrats", ctx.service.value !== undefined ? "La Pyramide ne dispose pas d’une ventilation fiable par service. Retire le filtre pour consulter cette répartition." : "Période non disponible.", source, "Aucun âge inféré. La durée du contrat ne vaut pas ancienneté légale.")];
   const kpi = await ctx.load.kpi(); const data = kpi.collab.data; const chosen = kpi.collab.chosen;
   const month = ctx.period.months.at(-1)!; const date = monthBounds(month).end;
   if (!data || !chosen || (kpi.input?.openMonths ?? []).includes(month)) return [blocked("pyramide", "Âges et durée des contrats", "Référentiel ou mois clos non disponible.", source, "Population comptée selon les paramètres RH de la société.")];
   let births = new Map<string, string>(); let birthReason: string | null = null;
-  try { const settings = await getDemography(ctx.workspace.id); births = applicableBirthDates(settings.entries, chosen, data.persons); }
+  try { const settings = await getDemography(ctx.workspace.id); births = (await loadPyramidBirthDates({ workspaceId: ctx.workspace.id, source: chosen, inputs: data.build.inputs, persons: data.persons, settings })).dates; }
   catch { birthReason = "Dates complémentaires de naissance illisibles : aucune substitution par une valeur vide."; }
   const threshold = settingValue(ctx.settings.confidentialite);
   const opts = { natures: kpi.collab.natures.codes };
@@ -157,6 +159,7 @@ export const loadCroiseeComplements = memoByContext(async (ctx: CroiseeContext) 
   const tasks: Promise<ComplementTable[]>[] = [];
   if (["fixe-variable", "effets", "synthese"].includes(chapter)) tasks.push(realNonRecurring(ctx).then(t => [t]));
   if (chapter === "effectifs") tasks.push(demographicTables(ctx));
+  if (chapter === "effectifs") tasks.push(loadCroiseePayfitTables(ctx));
   if (["effectifs", "budget", "effets"].includes(chapter)) tasks.push(scenarioTables(ctx));
   const loaded = await Promise.allSettled(tasks);
   for (const r of loaded) if (r.status === "fulfilled") rawTables.push(...r.value); else rawTables.push(blocked(`lecture-${rawTables.length}`, "Lecture complémentaire", "Source indisponible : aucune valeur de substitution.", "Lectures de la société affichée", "La source doit être rétablie avant de présenter un résultat."));

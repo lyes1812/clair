@@ -15,7 +15,7 @@ export function PyramidView({ slug, data }: { slug: string; data: PyramidData })
   return <div className="pyramid-view" data-testid="pyramid-view">
     <div className="pyramid-heading"><div><h2>Pyramide</h2><p className="desc">{mode === "age" ? "Âges des personnes" : "Ancienneté des contrats"} · {isMonth(month) ? formatMonth(month) : "Mois indisponible"}</p></div>
       <details className="kpi-vigilance"><summary>Vigilance <span aria-hidden="true">?</span></summary><div className="kpi-vigilance-body">
-        <p>{mode === "age" ? "Les dates de naissance sont des compléments déclarés dans Clair, non des informations lues dans PayFit ou la DSN. Une personne présente n’est comptée qu’une fois, même avec plusieurs contrats." : "Durée depuis le début de chaque contrat présent. Deux contrats d’une même personne comptent deux fois. Ce calcul ne reconstitue pas l’ancienneté légale du salarié."}</p>
+        <p>{mode === "age" ? `${data.birthSource ?? "Dates de naissance déclarées dans Clair."} Une personne présente n’est comptée qu’une fois, même avec plusieurs contrats.` : "Durée depuis le début de chaque contrat présent. Deux contrats d’une même personne comptent deux fois. Ce calcul ne reconstitue pas l’ancienneté légale du salarié."}</p>
         {[...data.notices, ...model.notices, ...(model.reason ? [model.reason] : [])].map((text, i) => <p key={i}>{text}</p>)}
       </div></details>
     </div>

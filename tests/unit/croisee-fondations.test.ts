@@ -261,7 +261,7 @@ describe("glossaire de la Masse salariale croisée", () => {
     expect(glossaryEntry(CROISEE_TERMS.contributionServices)!.definition).toContain(`« ${N1_NUL} »`);
     expect(glossaryEntry(CROISEE_TERMS.structureEffectif)!.definition).toContain("« Qui compose l'effectif salarié ? »");
     expect(glossaryEntry(CROISEE_TERMS.journalMouvements)!.definition).toContain("« Autres motifs (k motifs) »");
-    expect(glossaryEntry(CROISEE_TERMS.journalMouvements)!.definition).toContain(`L'API ${MOTIF_PAYFIT}`);
+    expect(glossaryEntry(CROISEE_TERMS.journalMouvements)!.definition).toContain("Compléter les données RH");
     expect(glossaryEntry(CROISEE_TERMS.echeancesContrat)!.definition).toContain(`${DSN_ECHEANCES.replace(/^la DSN/, "La DSN")}`);
     expect(glossaryEntry(CROISEE_TERMS.personnesObservees)!.term).toBe("Contrats observés seulement en N-1, seulement en N, dans les deux périodes");
     // Partition écrite à la main : contrat « a » en N-1 seulement, « b » dans les deux, « c » en N seulement, lignes sans contrat ;

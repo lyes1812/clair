@@ -104,32 +104,48 @@ export function createFixtureFetch(apiKey: string): FetchLike {
     }
     if (rest === "collaborators") {
       if (!needs("collaborators:read")) return json({}, 403);
-      const items = people.map((p) => ({
-        id: p.externalId,
-        firstName: "TEST",
-        lastName: p.label.replace(/^TEST personne fictive\s*/, "Fictif "),
-        matricule: p.id.split("-").pop(),
-        teamName: null,
-      }));
+      // Compléments exclusivement fictifs du transport local ; aucun de ces
+      // exemples n'est un repli appliqué à une connexion PayFit réelle.
+      const births = ["1984-05-12", "1991-10-03", null, "1977-08-21"];
+      const genders = ["male", "female", "other", null];
+      const items = people.map((p) => {
+        const index = Number(p.id.slice(-3)) - 1;
+        return {
+          id: p.externalId,
+          firstName: "TEST",
+          lastName: p.label.replace(/^TEST personne fictive\s*/, "Fictif "),
+          matricule: p.id.split("-").pop(),
+          teamName: null,
+          birthDate: births[index % births.length],
+          gender: genders[index % genders.length],
+        };
+      });
       const { slice, next } = page(items, token, size);
       return json({ collaborators: slice, meta: { nextPageToken: next } });
     }
     if (rest === "contracts-fr") {
       if (!needs("contracts:read")) return json({}, 403);
-      const items = contracts.map((c) => ({
-        contractId: c.id,
-        companyId,
-        collaboratorId: ph.people.find((p) => p.id === c.personId)?.externalId ?? null,
-        startDate: c.startDate,
-        endDate: c.endDate,
-        status: c.endDate && c.endDate < "2026-10-01" ? "ARCHIVED" : "ACTIVE",
-        natureContratDsn: c.contractType === "TEST-FIXED-TERM" ? "02" : "01",
-        fullTimeEquivalent: c.quotaBps / 10000,
-        standardWeeklyHours: c.contractMinutesPerWeek / 60,
-        isFullTime: c.quotaBps === 10000,
-        workingTimeModality: "standard",
-        estCadreDirigeant: false,
-      }));
+      const items = contracts.map((c) => {
+        const index = Number(c.id.slice(-3)) - 1;
+        return {
+          contractId: c.id,
+          companyId,
+          collaboratorId: ph.people.find((p) => p.id === c.personId)?.externalId ?? null,
+          startDate: c.startDate,
+          endDate: c.endDate,
+          status: c.endDate && c.endDate < "2026-10-01" ? "ARCHIVED" : "ACTIVE",
+          natureContratDsn: c.contractType === "TEST-FIXED-TERM" ? "02" : "01",
+          fullTimeEquivalent: c.quotaBps / 10000,
+          standardWeeklyHours: c.contractMinutesPerWeek / 60,
+          isFullTime: c.quotaBps === 10000,
+          workingTimeModality: "standard",
+          estCadreDirigeant: false,
+          probationEndDate: c.id.endsWith("004") ? "2026-05-15" : null,
+          motifRuptureDeContratDsn: c.endDate ? "031" : null,
+          statutConventionnelDsn: ["01", "03", "04", "07", "10", null][index % 6],
+          idcc: c.endDate ? null : "9999",
+        };
+      });
       const { slice, next } = page(items, token, size);
       return json({ contracts: slice, meta: { nextPageToken: next } });
     }

@@ -3,11 +3,12 @@ import { hasAtLeast } from "@/lib/roles";
 import { companyAddress } from "@/lib/company-routing";
 import { loadKpiContext, type KpiContext } from "@/lib/rh/kpi-context";
 import { closedMonths } from "@/lib/rh/kpi/period";
-import { applicableBirthDates, getDemography } from "@/lib/rh/demography-store";
+import { getDemography } from "@/lib/rh/demography-store";
+import { loadPyramidBirthDates } from "@/lib/rh/pyramid-birth-dates";
 import { DemographyError, pyramidOf, pyramidUnavailable, type DemographySettings, type PyramidMode, type PyramidModel } from "@/lib/rh/pyramid";
 
 export type PyramidSearch = Record<string, string | string[] | undefined>;
-export type PyramidData = { ctx: KpiContext; month: string; months: string[]; mode: PyramidMode; width: 5 | 10; nature: string; establishment: string; model: PyramidModel; demography: DemographySettings | null; editable: boolean; notices: string[]; href: string; exportHref: string };
+export type PyramidData = { ctx: KpiContext; month: string; months: string[]; mode: PyramidMode; width: 5 | 10; nature: string; establishment: string; model: PyramidModel; demography: DemographySettings | null; editable: boolean; notices: string[]; href: string; exportHref: string; birthSource?: string; birthReadAt?: string | null };
 const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value) ?? "";
 export async function loadPyramid(slug: string, sp: PyramidSearch): Promise<PyramidData> {
   const ctx = await loadKpiContext(slug, {});
@@ -29,12 +30,15 @@ export async function loadPyramid(slug: string, sp: PyramidSearch): Promise<Pyra
   if (sp.type !== undefined && !["age", "anciennete"].includes(one(sp.type))) reason ??= "Répartition inconnue. Choisis Âges ou Ancienneté des contrats.";
   if (sp.tranches !== undefined && !["5", "10"].includes(one(sp.tranches))) reason ??= "Tranches d’affichage invalides. Choisis 5 ou 10 ans.";
   if (mode === "age" && !demography) reason ??= "Compléments de naissance indisponibles ou illisibles.";
-  const births = data && source && demography ? applicableBirthDates(demography.entries, source, data.persons) : new Map<string, string>();
+  const birthData = mode === "age" && data && source && demography ? await loadPyramidBirthDates({ workspaceId: ctx.collab.workspace.id, source, inputs: data.build.inputs, persons: data.persons, settings: demography }) : null;
+  if (mode === "age" && birthData?.notice) notices.push(birthData.notice);
+  if (mode === "age" && birthData?.conflicts) notices.push("Des dates déclarées diffèrent de PayFit : les corrections documentées de Clair sont conservées.");
+  const births = birthData?.dates ?? new Map<string, string>();
   const model = reason || !data ? pyramidUnavailable(mode, date, reason ?? "Référentiel RH indisponible.") : pyramidOf(data, date, { natures: nature ? [nature] : ctx.collab.natures.codes, ...(establishment ? { establishments: [establishment] } : {}) }, mode, births, width);
   const query = new URLSearchParams({ vue: "pyramide", type: mode === "age" ? "age" : "anciennete", mois: month, tranches: String(width) });
   if (nature) query.set("nature", nature);
   if (establishment) query.set("etab", establishment);
   const href = companyAddress(`/e/${slug}/studio-rh/kpi?${query}`, ctx.collab.workspace.company?.id);
   const exportHref = companyAddress(`/e/${slug}/studio-rh/kpi/pyramid-export?${query}`, ctx.collab.workspace.company?.id);
-  return { ctx, month, months, mode, width, nature, establishment, model, demography, editable, notices, href, exportHref };
+  return { ctx, month, months, mode, width, nature, establishment, model, demography, editable, notices, href, exportHref, birthSource: birthData?.sourceLabel, birthReadAt: birthData?.readAt };
 }

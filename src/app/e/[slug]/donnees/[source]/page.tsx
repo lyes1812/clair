@@ -15,6 +15,8 @@ import { RcPayslipForm } from '../RcPayslipForm';
 import { AutoRefresh } from '@/components/AutoRefresh';
 import { formatMonth } from '@/lib/dates';
 import { rcPayslipIssueLabel } from '@/lib/payroll/rc-payslip-issues';
+import { loadStoredPayfitInsights, payfitInsightsAvailability, type PayfitInsightsDocument } from "@/lib/rh/payfit-insights-store";
+import { InsightSyncForm } from "../payfit/InsightSyncForm";
 
 export const dynamic = "force-dynamic";
 
@@ -40,6 +42,12 @@ export default async function SourcePage({ params }: { params: Promise<{ slug: s
   const canSync = hasAtLeast(workspace.role, "editor");
   const [conn, syncs] = await Promise.all([getConnection(workspace.id, source), listSyncs(workspace.id, source)]);
   const rc = source === 'payfit' ? await getRcPayslipScan(workspace.id) : null;
+  let insightDocument: PayfitInsightsDocument | null = null;
+  let insightError: string | null = null;
+  if (source === "payfit" && conn) {
+    try { insightDocument = await loadStoredPayfitInsights(workspace.id); }
+    catch { insightError = "Données RH complémentaires indisponibles ou illisibles. Les informations conservées n’ont pas été remplacées."; }
+  }
   const currentMonth = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit' }).format(new Date());
   const activeMonths = (syncs.find(s => s.status === 'applied')?.scope as { months?: string[] } | undefined)?.months ?? [];
   const rcIssues = new Map<string, number>();
@@ -88,6 +96,22 @@ export default async function SourcePage({ params }: { params: Promise<{ slug: s
           Un aperçu attend une validation (lancé le {dateTimeFmt.format(preview.startedAt)}). <a href={`/e/${slug}/donnees/synchro/${preview.id}`}>Ouvrir l'aperçu</a>
         </p>
       )}
+
+      {source === "payfit" && conn && <section className="panel" id="complements-rh" data-testid="payfit-insights-source">
+        <h2>Données RH complémentaires</h2>
+        <p className="desc">Complète les données de Masse salariale croisée depuis la photographie RH actuelle de PayFit.</p>
+        {insightError && <p className="notice" role="alert">{insightError}</p>}
+        {insightDocument?.snapshot ? <>
+          <dl className="facts dn-facts" data-testid="payfit-insights-status">
+            <div><dt>Dernière lecture RH</dt><dd>{dateTimeFmt.format(new Date(insightDocument.snapshot.readAt))}</dd></div>
+            <div><dt>Référence de paie</dt><dd>{insightDocument.snapshot.syncId === syncs.find(row => row.status === "applied")?.id && insightDocument.snapshot.companyId === conn.externalCompanyId ? "Liée à la lecture active" : "À actualiser : la lecture de paie ou la connexion a changé"}</dd></div>
+          </dl>
+          <details className="ms-read-details" data-testid="payfit-insights-coverage"><summary>Champs disponibles</summary><ul>{payfitInsightsAvailability(insightDocument.snapshot).map(row => <li key={row.label}>{row.label} : {row.available} / {row.total} renseigné(s)</li>)}</ul></details>
+        </> : !insightError && <p className="desc">Aucune lecture RH complémentaire enregistrée.</p>}
+        {canSync && workspace.company && insightDocument && applied && <InsightSyncForm key={`${workspace.company.id}-${insightDocument.revision}`} slug={slug} companyId={workspace.company.id} revision={insightDocument.revision} />}
+        {!applied && <p className="desc">Applique une première lecture PayFit avant de compléter les données RH.</p>}
+        <details className="ms-read-details"><summary>Vigilance et provenance · ?</summary><p className="desc">Cette lecture consulte uniquement les collaborateurs et contrats de la société sélectionnée. Elle conserve les champs RH documentés que PayFit fournit ; un champ absent ou invalide reste non disponible. La photographie est datée et ne constitue pas un historique mensuel. Elle ne remplace ni le journal de paie, ni les scans de bulletins RC, ni les compléments saisis.</p></details>
+      </section>}
 
       {source === 'payfit' && conn && <section className="panel" id="indemnites-rc" data-testid="rc-payslip-source">
         <h2>Indemnités de rupture conventionnelle</h2>

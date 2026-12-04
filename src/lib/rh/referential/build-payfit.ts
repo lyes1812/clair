@@ -167,7 +167,7 @@ export function buildFromPayFit(input: PayFitBuildInput): RhBuildResult {
       establishmentId: establishment,
       startDate,
       endDate,
-      endReason: null,
+      endReason: typeof d.motifRuptureDeContratDsn === "string" && /^\d{3}$/.test(d.motifRuptureDeContratDsn) ? d.motifRuptureDeContratDsn : null,
       endStatus: "unpositioned",
       nature,
       statusSource: status,
@@ -179,7 +179,6 @@ export function buildFromPayFit(input: PayFitBuildInput): RhBuildResult {
       firstDeclaredMonth: null,
       lastDeclaredMonth: null,
       fieldsNd: {
-        endReason: nd("not-in-source", "PayFit n'expose pas le motif de fin"),
         firstDeclaredMonth: nd("not-in-source", "lecture PayFit : pas de déclaration mensuelle"),
         lastDeclaredMonth: nd("not-in-source", "lecture PayFit : pas de déclaration mensuelle"),
       },
@@ -192,6 +191,7 @@ export function buildFromPayFit(input: PayFitBuildInput): RhBuildResult {
     trace("startDate", "startDate", status === "PENDING" ? nd("not-provided", "contrat en attente chez PayFit, date de début non fixée") : nd("not-provided", "date de début absente dans PayFit"));
     if (endDate !== null) c.provenance.endDate = prov("contracts", cid, null, "endDate");
     trace("nature", "natureContratDsn", nd("not-provided", "nature de contrat absente dans PayFit"));
+    trace("endReason", "motifRuptureDeContratDsn", Object.hasOwn(d, "motifRuptureDeContratDsn") ? nd("not-provided", "motif de fin non renseigné ou inexploitable dans PayFit") : nd("not-extracted", "motif de fin non lu dans cette ancienne lecture PayFit ; relance une synchronisation"));
     trace("statusSource", "status", nd("not-provided", "statut absent dans PayFit"));
     const timeMissing = timeRead ? nd("not-provided", "non renseigné dans PayFit") : nd("scope-missing", "droit contracts:time-information:read non accordé à la clé");
     trace("fteAtRead", "fullTimeEquivalent", timeMissing);
@@ -402,10 +402,10 @@ export function buildFromPayFit(input: PayFitBuildInput): RhBuildResult {
         personKey: c.personKey,
         establishmentId: establishment,
         nature: c.nature,
-        endReason: null,
+        endReason: c.endReason,
         flags: [],
-        fieldsNd: { endReason: nd("not-in-source", "PayFit n'expose pas le motif de fin") },
-        provenance: { date: prov("contracts", cid, null, "endDate") },
+        fieldsNd: c.endReason === null ? { endReason: c.fieldsNd.endReason } : {},
+        provenance: { date: prov("contracts", cid, null, "endDate"), ...(c.provenance.endReason ? { endReason: c.provenance.endReason } : {}) },
       };
       if (c.endDate > referenceDate) exit.flags.push("future");
       if (windowStart !== null && exit.month <= windowStart) exit.flags.push("lower_bound_window");
