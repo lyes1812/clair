@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), coverage: vi.fn(), lines: vi.fn(), setting: vi.fn(), set: vi.fn(), revalidate: vi.fn(), plan: vi.fn(), update: vi.fn(), suppliers: vi.fn(), bank: vi.fn() }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), display: vi.fn(), coverage: vi.fn(), lines: vi.fn(), setting: vi.fn(), set: vi.fn(), revalidate: vi.fn(), plan: vi.fn(), update: vi.fn(), suppliers: vi.fn(), bank: vi.fn(), aged: vi.fn() }));
 const { CashPlanError } = vi.hoisted(() => ({ CashPlanError: class CashPlanError extends Error {} }));
-vi.mock("@/lib/workspace", () => ({ requireWorkspace: mocks.auth }));
+vi.mock("@/lib/workspace", () => ({ requireWorkspace: mocks.auth, workspaceDisplayName: mocks.display }));
 vi.mock("@/lib/fec/import", () => ({ fecCoverage: mocks.coverage }));
 vi.mock("@/lib/restructuring/crisis/store", () => ({ readCrisisLines: mocks.lines, getCashPlan: mocks.plan, updateCashPlan: mocks.update, readSupplierLines: mocks.suppliers, CashPlanError }));
 vi.mock("@/lib/bank/store", () => ({ readBankLedger: mocks.bank }));
+vi.mock("@/lib/aged/store", () => ({ readAgedBalance: mocks.aged }));
 vi.mock("@/lib/settings", () => ({ getSetting: mocks.setting, setSetting: mocks.set }));
 vi.mock("@/lib/budget/store", () => ({ getScenario: vi.fn(), applyChanges: vi.fn() }));
 vi.mock("@/lib/events", () => ({ recordEvent: vi.fn() }));
@@ -21,6 +22,7 @@ const OLD = exercise("000000000FEC20251231.txt", "2025-01-01", "2025-12-31");
 const NEW = exercise("000000000FEC20261231.txt", "2026-01-01", "2026-09-30");
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.display.mockImplementation((workspace: { name: string }) => workspace.name);
   mocks.auth.mockResolvedValue({ workspace: { id: "espace-fictif", name: "Espace fictif", role: "reader" }, session: { user: { id: "editeur-fictif" } } });
   mocks.coverage.mockResolvedValue([OLD, NEW]);
   mocks.lines.mockResolvedValue([{ accountId: "512000", accountName: "Banque fictive", auxiliary: null, auxiliaryLabel: null, date: "2026-01-01", debitCents: 1_000, creditCents: 0 }]);
@@ -28,6 +30,7 @@ beforeEach(() => {
   mocks.plan.mockResolvedValue(emptyCashPlan());
   mocks.suppliers.mockResolvedValue([]);
   mocks.bank.mockResolvedValue([]);
+  mocks.aged.mockResolvedValue(null);
   mocks.update.mockImplementation(async (_ws: string, _actor: string, change: (c: CashPlanSettings) => CashPlanSettings) => change(emptyCashPlan()));
 });
 

@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { sourceRecord, sourceSync } from "@/db/schema";
-import { withWorkspace } from "@/db/workspace-scope";
+import { currentCompanyId, withCompanyScope, withWorkspace } from "@/db/workspace-scope";
 import { isIsoDate } from "@/lib/dates";
 import { recordEvent } from "@/lib/events";
 import { digestOf, knownFileHashes, listSourceFiles, safeFilename, storeSourceFiles, type FileOutcome } from "@/lib/connectors/files";
@@ -21,7 +21,13 @@ export type AgedSyncSummary = SyncSummary & {
   collections: CollectionOutcome[];
 };
 
+// Toutes les transactions d’un dépôt visent la même société (verrou pris une fois, comme l’import FEC).
 export async function importAgedFiles(workspaceId: string, uploads: AgedUpload[], actorUserId: string, options: { asOf?: string | null } = {}): Promise<string> {
+  const companyId = await currentCompanyId(workspaceId);
+  return withCompanyScope(workspaceId, companyId, () => importAgedFilesForCompany(workspaceId, uploads, actorUserId, options));
+}
+
+async function importAgedFilesForCompany(workspaceId: string, uploads: AgedUpload[], actorUserId: string, options: { asOf?: string | null }): Promise<string> {
   if (uploads.length === 0) throw new AgedError("Aucun fichier.");
   if (uploads.length > AGED_MAX_FILES) throw new AgedError("Une balance âgée par dépôt.");
   const asOf = String(options.asOf ?? "").trim();

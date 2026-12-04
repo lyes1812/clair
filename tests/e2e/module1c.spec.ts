@@ -19,7 +19,7 @@ test("DSN : dépôt, aperçu, application, réimport détecté, annule et rempla
   // Deux mois dans un dépôt.
   await page.getByLabel(/Fichiers DSN/).setInputFiles([dsn("dsn-2024-10.txt", { month: "2024-10" }), dsn("dsn-2024-11.txt", { month: "2024-11" })]);
   await page.getByRole("button", { name: "Déposer et prévisualiser" }).click();
-  await expect(page).toHaveURL(/\/donnees\/synchro\/[0-9a-f-]{36}$/);
+  await expect(page).toHaveURL(/\/donnees\/synchro\/[0-9a-f-]{36}(\?societe=[0-9a-f-]{36})?$/);
   await expect(page.getByTestId("sync-status")).toHaveText("Aperçu à valider");
   await expect(page.getByTestId("dsn-upload-files").getByText("lu")).toHaveCount(2);
   const decl = page.getByTestId("dsn-declarations").getByRole("row");
