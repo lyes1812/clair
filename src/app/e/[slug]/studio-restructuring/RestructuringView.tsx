@@ -24,6 +24,7 @@ const QUESTIONS = {
   monthly: "Comment les coûts, les économies et les ETP évoluent-ils chaque mois ?",
   crisis: "De quelle trésorerie l’entreprise dispose-t-elle, et que doit-elle, à une date donnée ?",
   cash: "La trésorerie tient-elle sur les treize prochaines semaines, et sinon quand rompt-elle ?",
+  dashboard: "Quand la trésorerie rompt-elle, que doit l’entreprise, et à qui ?",
 };
 type Scenario = NonNullable<RestructuringContext["proposal"]>;
 type Props = RestructuringContext & { saveExit?: ExitCostAction; addHire?: Parameters<typeof HireForm>[0]["action"] };

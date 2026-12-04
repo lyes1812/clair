@@ -5,6 +5,7 @@ import { buildCashPlan, buildScenarioPlan, emptyCashPlan, FLOW_CATEGORIES, MAX_A
 import { readClaims, readCrisis, type CrisisQuery } from "./context";
 import { loadCategorization } from "@/lib/bank/categorization-context";
 import { generatePlanLines } from "./sources";
+import { categorizationStats } from "@/lib/bank/categories";
 import type { DebtNatureId } from "./model";
 import { CashPlanError, getCashPlan, readSupplierLines } from "./store";
 
@@ -45,7 +46,8 @@ export async function loadCashContext(slug: string, query: CrisisQuery) {
   const fecStart = position.kind === "value" && position.cash.net.cents !== null && crisis.asOf ? { date: crisis.asOf, cents: position.cash.net.cents } : null;
   const fecReason = position.kind === "nd" ? position.reason : position.cash.net.reason ?? "Solde bancaire non calculable depuis le FEC.";
   // Ordre de priorité du solde de départ : saisi, puis relevés bancaires appliqués (lot L2), puis FEC.
-  const bank = bankStart(await readBankLedger(workspace.id));
+  const ledger = await readBankLedger(workspace.id);
+  const bank = bankStart(ledger);
   const start = settingsUnreadable ? null : chooseStart(settings.start, bank, fecStart);
   const startReason = settingsUnreadable ? "Plan de trésorerie enregistré illisible." : `Aucun solde de départ : relevés bancaires : ${bank.kind === "nd" ? bank.reason : "n.d."} FEC : ${fecReason} Saisis un solde bancaire daté pour calculer le plan.`;
 
@@ -72,7 +74,9 @@ export async function loadCashContext(slug: string, query: CrisisQuery) {
   return {
     ...shown, notices, settings, settingsUnreadable, fecStart, fecReason, bankStart: bank,
     plan, scenarioPlan: scenario ? buildScenarioPlan(plan, settings, scenario, { generated: generated.flows, overdue: generated.overdue }) : null,
-    generated,
+    generated, claims: claimsPart.claims, claimNotices: claimsPart.claimNotices,
+    bankAccounts: ledger.map((a) => ({ masked: a.masked, warnings: a.warnings, gaps: a.gaps })),
+    categorizationStats: categorization.unreadable ? null : categorizationStats(categorization.flows),
     toPlan, openItems, supplierNet, prefill: prefillOf(query),
   };
 }

@@ -26,7 +26,7 @@ const dayMonth = (iso: string) => formatDate(iso).slice(0, 5);
 
 function href(p: Props, view: string, extra: Record<string, string> = {}) {
   const query = new URLSearchParams({ vue: view });
-  if (view === "crisis" || view === "cash") {
+  if (view === "crisis" || view === "cash" || view === "dashboard") {
     if (p.exercise) query.set("exercice", p.exercise.filename);
     if (p.asOf) query.set("date", p.asOf);
     if (view === "cash" && p.scenarioPlan?.kind === "value") query.set("scenario", p.scenarioPlan.scenario.id);
