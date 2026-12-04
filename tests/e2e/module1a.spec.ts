@@ -30,7 +30,7 @@ test("PayFit : connexion, lecture, aperçu, application, relecture sans doublon"
   await page.getByLabel("Du mois").fill("2024-10");
   await page.getByLabel("Au mois").fill("2025-03");
   await page.getByRole("button", { name: "Synchroniser" }).click();
-  await expect(page).toHaveURL(/\/donnees\/synchro\/[0-9a-f-]{36}$/);
+  await expect(page).toHaveURL(/\/donnees\/synchro\/[0-9a-f-]{36}(\?societe=[0-9a-f-]{36})?$/);
   const syncUrl = page.url();
   await expect(page.getByTestId("sync-status")).toHaveText("Aperçu à valider", { timeout: 60_000 });
 

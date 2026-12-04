@@ -33,7 +33,7 @@ test("Cap 13 lot 1 : trésorerie et dettes à une date, rangs choisis par l’es
 
   // Cas de référence : arrêté au 28/02/2026.
   await page.locator("#crisis-date").fill("2026-02-28");
-  await page.getByRole("button", { name: "Afficher" }).click();
+  await page.getByTestId("crisis-filters").getByRole("button", { name: "Afficher" }).click();
   await expect(page).toHaveURL(/date=2026-02-28/);
   await expect(page.locator(cents("crisis-tile-cash"))).toHaveAttribute("data-money-cents", "3780433");
   await expect(page.locator(cents("crisis-tile-debt"))).toHaveAttribute("data-money-cents", "6550000");

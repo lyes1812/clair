@@ -1,6 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { sourceRecord, sourceSync } from "@/db/schema";
-import { withWorkspace } from "@/db/workspace-scope";
+import { currentCompanyId, withCompanyScope, withWorkspace } from "@/db/workspace-scope";
 import { encryptSecret, workspaceFingerprint } from "@/lib/crypto";
 import { formatDate } from "@/lib/dates";
 import { recordEvent } from "@/lib/events";
@@ -38,7 +38,13 @@ export function csvAccountFrom(raw: string | null | undefined): { identifier: st
   return { identifier: v, identifierKind: "iban" };
 }
 
+// Toutes les transactions d’un dépôt visent la même société (verrou pris une fois, comme l’import FEC).
 export async function importBankFiles(workspaceId: string, uploads: BankUpload[], actorUserId: string, options: { csvIban?: string | null } = {}): Promise<string> {
+  const companyId = await currentCompanyId(workspaceId);
+  return withCompanyScope(workspaceId, companyId, () => importBankFilesForCompany(workspaceId, uploads, actorUserId, options));
+}
+
+async function importBankFilesForCompany(workspaceId: string, uploads: BankUpload[], actorUserId: string, options: { csvIban?: string | null }): Promise<string> {
   if (uploads.length === 0) throw new BankError("Aucun fichier.");
   if (uploads.length > BANK_MAX_FILES) throw new BankError(`${BANK_MAX_FILES} fichiers au plus par dépôt.`);
   const csvAccount = csvAccountFrom(options.csvIban);

@@ -1,5 +1,4 @@
 "use client";
-import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
 import { useState } from "react";
 import { authClient } from "@/lib/auth-client";
@@ -7,7 +6,7 @@ import { authClient } from "@/lib/auth-client";
 type Pending = { secret: string; qrSvg: string; backupCodes: string[] };
 
 export function TotpSetup({ returnTo }: { returnTo: string }) {
-  const router = useRouter();
+  // Navigation complète : l’espace choisit alors sa société (redirection ?societe=) sans boucle du routeur client.
   const [pending, setPending] = useState<Pending | null>(null);
   const [done, setDone] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -52,7 +51,7 @@ export function TotpSetup({ returnTo }: { returnTo: string }) {
           <p className="code">{done.join("  ")}</p>
         </div>
         <p>
-          <button className="btn primary" type="button" onClick={() => { router.push(returnTo); router.refresh(); }}>
+          <button className="btn primary" type="button" onClick={() => { window.location.assign(returnTo); }}>
             Continuer
           </button>
         </p>
