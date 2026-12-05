@@ -161,7 +161,7 @@ export const loadCroiseeComplements = memoByContext(async (ctx: CroiseeContext) 
   if (["fixe-variable", "effets", "synthese"].includes(chapter)) tasks.push(realNonRecurring(ctx).then(t => [t]));
   if (chapter === "effectifs") tasks.push(demographicTables(ctx));
   if (chapter === "effectifs") tasks.push(loadCroiseePayfitTables(ctx));
-  if (["absences", "fixe-variable"].includes(chapter)) tasks.push(loadCroiseePayslipTables(ctx));
+  if (["absences", "fixe-variable", "effectifs"].includes(chapter)) tasks.push(loadCroiseePayslipTables(ctx));
   if (["effectifs", "budget", "effets"].includes(chapter)) tasks.push(scenarioTables(ctx));
   const loaded = await Promise.allSettled(tasks);
   for (const r of loaded) if (r.status === "fulfilled") rawTables.push(...r.value); else rawTables.push(blocked(`lecture-${rawTables.length}`, "Lecture complémentaire", "Source indisponible : aucune valeur de substitution.", "Lectures de la société affichée", "La source doit être rétablie avant de présenter un résultat."));

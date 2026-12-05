@@ -75,13 +75,16 @@ export default async function SourcePage({ params }: { params: Promise<{ slug: s
   earliest.setUTCMonth(earliest.getUTCMonth() - 23);
   const requestedFrom = ["2025-01", earliest.toISOString().slice(0, 7)].sort().at(-1)!;
   const rhPayslipDefaultFrom = requestedFrom <= rhPayslipDefaultTo ? requestedFrom : rhPayslipDefaultTo;
-  const rhPayslipCoverage = ([
+  const rhPayslipCoverage: { label: string; available: number; review: number }[] = ([
     ["baseSalaryCents", "Salaire de base affiché"], ["overtimeHours4", "Heures supplémentaires · volume"], ["overtimeGrossCents", "Heures supplémentaires · brut"], ["iccpGrossCents", "ICCP · brut"],
     ["cpNBalanceDays4", "Solde CP N · jours"], ["cpN1BalanceDays4", "Solde CP N−1 · jours"], ["rttBalanceDays4", "Solde RTT · jours"], ["seniorityDate", "Date d’ancienneté explicite"],
   ] as const).map(([field, label]) => ({ label, available: rhPayslips?.records.filter(row => row.fields[field].status === "value").length ?? 0, review: rhPayslips?.records.filter(row => row.fields[field].status === "review").length ?? 0 }));
+  for (const [key, label] of [["cpN", "CP N · solde imprimé"], ["cpN1", "CP N−1 · solde imprimé"], ["rtt", "RTT · solde imprimé"]] as const) rhPayslipCoverage.push({ label, available: rhPayslips?.records.filter(row => row.counters?.[key].status === "value").length ?? 0, review: rhPayslips?.records.filter(row => row.counters?.[key].status === "review").length ?? 0 });
+  rhPayslipCoverage.push({ label: "Ancienneté · durée imprimée", available: rhPayslips?.records.filter(row => row.seniorityDuration?.status === "value").length ?? 0, review: rhPayslips?.records.filter(row => row.seniorityDuration?.status === "review").length ?? 0 });
   const rhPayslipHasValues = rhPayslipCoverage.some(row => row.available > 0);
   const rhPayslipReasons = new Map<RhPayslipCode, number>();
   for (const row of rhPayslips?.records ?? []) for (const field of Object.values(row.fields)) if (field.status === "review") rhPayslipReasons.set(field.code, (rhPayslipReasons.get(field.code) ?? 0) + 1);
+  for (const row of rhPayslips?.records ?? []) for (const field of [...Object.values(row.counters ?? {}), ...(row.seniorityDuration ? [row.seniorityDuration] : [])]) if (field.status === "review") rhPayslipReasons.set(field.code, (rhPayslipReasons.get(field.code) ?? 0) + 1);
   const rcIssues = new Map<string, number>();
   for (const issue of rc?.issues ?? []) rcIssues.set(issue.code, (rcIssues.get(issue.code) ?? 0) + issue.count);
   for (const row of rc?.records ?? []) if (row.status === 'review') rcIssues.set(row.code, (rcIssues.get(row.code) ?? 0) + 1);
@@ -147,7 +150,7 @@ export default async function SourcePage({ params }: { params: Promise<{ slug: s
 
       {source === "payfit" && conn && <section className="panel" id="complements-bulletins" data-testid="rh-payslip-source">
         <h2>Compléments des bulletins</h2>
-        <p className="desc">Salaire de base affiché, heures supplémentaires, ICCP, soldes CP/RTT et date d’ancienneté, lorsque ces données sont explicitement présentes sur les bulletins.</p>
+        <p className="desc">Salaire de base affiché, heures supplémentaires, ICCP, soldes CP/RTT et ancienneté, tels qu’ils figurent sur les bulletins.</p>
         {rhPayslipError && <p className="notice" role="alert">{rhPayslipError}</p>}
         {rhPayslips ? <>
           <dl className="facts dn-facts" data-testid="rh-payslip-progress">
@@ -166,7 +169,7 @@ export default async function SourcePage({ params }: { params: Promise<{ slug: s
         {rhPayslips?.status === "failed" && <p className="notice">Le traitement n’a pas abouti. Vérifie la connexion PayFit puis relance la lecture des compléments.</p>}
         {canSync && workspace.company && activePayfitSource && !rhPayslipError && <RhPayslipSyncForm key={`${workspace.company.id}-${rhPayslips?.id ?? "none"}`} slug={slug} companyId={workspace.company.id} from={rhPayslips?.from ?? rhPayslipDefaultFrom} to={rhPayslips?.to ?? rhPayslipDefaultTo} maxMonth={currentMonth} running={rhPayslips?.status === "running"} />}
         {!activePayfitSource && <p className="desc">Applique une première lecture PayFit avant de lire les compléments des bulletins.</p>}
-        <details className="ms-read-details" data-testid="rh-payslip-vigilance"><summary>Vigilance et provenance · ?</summary><p className="desc">Seuls les mois confirmés clôturés par PayFit sont traités. Une valeur ambiguë ou absente reste « n.d. ». Un salaire de base affiché n’est pas assimilé à un fixe contractuel ; les soldes de jours restent des stocks au mois du bulletin. Aucun motif de sortie, genre ou date de naissance n’est déduit. Les PDF et leur texte ne sont pas conservés ; la paie, les lectures RC et les compléments saisis restent inchangés.</p>{rhPayslips && (rhPayslips.issues.length > 0 || rhPayslips.unavailableMonths.length > 0) && <p className="desc">La couverture est incomplète : certaines lectures ou périodes n’ont pas pu être confirmées. Les tableaux distinguent les valeurs lues et celles restant non disponibles.</p>}</details>
+        <details className="ms-read-details" data-testid="rh-payslip-vigilance"><summary>Vigilance et provenance · ?</summary><p className="desc">Seuls les mois confirmés clôturés par PayFit sont traités. Une valeur ambiguë ou absente reste « n.d. ». Un salaire de base affiché n’est pas assimilé à un fixe contractuel. Les soldes restent des stocks au mois du bulletin ; une unité absente reste non précisée, sans somme ni conversion. L’ancienneté imprimée en durée n’est pas transformée en date. Aucun motif de sortie, genre ou date de naissance n’est déduit. Les PDF et leur texte ne sont pas conservés ; la paie, les lectures RC et les compléments saisis restent inchangés.</p>{rhPayslips && (rhPayslips.issues.length > 0 || rhPayslips.unavailableMonths.length > 0) && <p className="desc">La couverture est incomplète : certaines lectures ou périodes n’ont pas pu être confirmées. Les tableaux distinguent les valeurs lues et celles restant non disponibles.</p>}</details>
       </section>}
 
       {source === 'payfit' && conn && <section className="panel" id="indemnites-rc" data-testid="rc-payslip-source">

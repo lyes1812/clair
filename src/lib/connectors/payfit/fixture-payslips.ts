@@ -11,6 +11,7 @@ const decimal = (cents: number) => `${Math.floor(cents / 100)},${String(cents % 
 export function fixturePayslipPdf(month: string, grossCents: number | null, contributionCents: number | null, rcCents: number | null): Uint8Array {
   const text = (label: string, x: number, y: number) => `BT /F1 9 Tf 1 0 0 1 ${x} ${y} Tm (${label}) Tj ET\n`;
   let content = text(`BULLETIN FICTIF - ${month}`, 20, 750)
+    + text("Anciennete", 220, 730) + text("3 ans 2 mois", 325, 730) + text("151,67", 535, 730)
     + text("Libelle", 20, 700) + text("Base", 280, 700) + text("Taux", 350, 700) + text("Gains", 420, 700) + text("Charges patronales", 520, 700)
     + text("Salaire de base", 20, 680) + text(grossCents === null ? "n.d." : decimal(grossCents), 420, 680)
     + text(contributionCents === null ? "n.d." : decimal(contributionCents), 520, 680);

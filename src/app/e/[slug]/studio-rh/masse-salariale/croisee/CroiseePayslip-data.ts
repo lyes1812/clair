@@ -4,6 +4,7 @@ import { settingValue } from "@/lib/croisee/settings-format";
 import { safeSum, type ComplementTable } from "@/lib/croisee/complements-model";
 import type { ExportCell } from "@/lib/export/xlsx";
 import type { RhPayslipField, RhPayslipScan } from "@/lib/payroll/rh-payslips";
+import type { CounterObservation, PrintedCounters, SeniorityDurationObservation } from "@/lib/payroll/rh-payslip-supplements";
 import { loadRhPayslipScan } from "@/lib/payroll/rh-payslips-store";
 import type { CroiseeContext } from "./context";
 
@@ -19,6 +20,9 @@ type DayBasis = "jours-ouvres" | "jours-ouvrables" | "jours-non-precises";
 const BALANCES: readonly NumericField[] = ["cpNBalanceDays4", "cpN1BalanceDays4", "rttBalanceDays4"];
 const dayBasis = (record: RecordRow, field: NumericField): DayBasis => record.fields[field]?.dayBasis ?? "jours-non-precises";
 const DAY_LABELS: Record<DayBasis, string> = { "jours-ouvres": "Jours ouvrés", "jours-ouvrables": "Jours ouvrables", "jours-non-precises": "Convention de jours non précisée" };
+type CounterKey = keyof PrintedCounters;
+const COUNTER_KEYS: Record<string, CounterKey> = { cpNBalanceDays4: "cpN", cpN1BalanceDays4: "cpN1", rttBalanceDays4: "rtt" };
+const COUNTER_LABELS: Record<CounterKey, string> = { cpN: "Congés payés N", cpN1: "Congés payés N−1", rtt: "RTT" };
 // Un compteur peut être porté au niveau de la personne et répété sur ses deux
 // contrats. Sans preuve du périmètre du compteur, aucun des deux n'est retenu.
 // La copie garde le scan inchangé et couvre tous les mois avant confidentialité.
@@ -26,10 +30,23 @@ function uniquePersonStocks(scan: RhPayslipScan): RhPayslipScan {
   const counts = new Map<string, number>();
   for (const record of scan.records) { const key = `${record.month}|${record.collaboratorId}`; counts.set(key, (counts.get(key) ?? 0) + 1); }
   return { ...scan, records: scan.records.map(record => {
-    if (counts.get(`${record.month}|${record.collaboratorId}`)! < 2) return record;
+    const duplicated = counts.get(`${record.month}|${record.collaboratorId}`)! > 1;
+    if (!duplicated && record.counters === undefined) return record;
     const fields = { ...record.fields };
+    // La lecture précise du compteur prévaut sur son ancien champ en jours.
+    // Une unité inconnue ne conserve jamais une ancienne valeur qualifiée jours.
+    for (const field of BALANCES) {
+      const found = record.counters?.[COUNTER_KEYS[field]];
+      if (!found) continue;
+      fields[field] = found.status === "value" && found.unit === "days" && found.dayBasis
+        ? { status: "value", value: found.value4, code: "explicit-value", page: found.page, line: found.line, dayBasis: found.dayBasis }
+        : { status: found.status === "missing" ? "missing" : "review", value: null, code: found.status === "missing" ? "not-present" : found.status === "review" ? found.code : "unit-unconfirmed", page: found.page, line: found.line };
+    }
+    if (!duplicated) return { ...record, fields };
     for (const field of BALANCES) fields[field] = { ...fields[field], status: "review", value: null, code: "multiple-payslips" };
-    return { ...record, fields };
+    const counters = record.counters && Object.fromEntries(Object.entries(record.counters).map(([key, value]) => [key, { ...value, status: "review", value4: null, code: "multiple-payslips" }])) as PrintedCounters | undefined;
+    const seniorityDuration = record.seniorityDuration && { ...record.seniorityDuration, status: "review" as const, years: null, months: null, days: null, code: "multiple-payslips" as const };
+    return { ...record, fields, ...(counters ? { counters } : {}), ...(seniorityDuration ? { seniorityDuration } : {}) };
   }) };
 }
 const numericValue = (record: RecordRow, field: NumericField): number | null => {
@@ -65,6 +82,40 @@ function privacyReason(scan: RhPayslipScan, field: NumericField, canEdit: boolea
 }
 const supported = (scan: RhPayslipScan, month: string) => scan.closedMonths.includes(month) && !scan.unavailableMonths.includes(month) && month >= scan.from && month <= scan.to;
 const incomplete = "Sommes des seules valeurs explicites lues : elles ne constituent pas un total complet de la société. Un champ absent ou ambigu reste non renseigné ; aucun montant n’est ajouté à la masse salariale.";
+const knownCounter = (record: RecordRow, key: CounterKey): CounterObservation | null => {
+  const found = record.counters?.[key];
+  return record.pdfHash && found?.status === "value" && found.value4 !== null && Number.isSafeInteger(found.value4) ? found : null;
+};
+const knownDuration = (record: RecordRow): SeniorityDurationObservation | null => {
+  const found = record.seniorityDuration;
+  return record.pdfHash && found?.status === "value" && [found.years, found.months, found.days].some(value => value !== null) ? found : null;
+};
+const people = (records: RecordRow[]) => new Set(records.map(record => record.collaboratorId)).size;
+type Supplement = CounterKey | "duration";
+function supplementKey(record: RecordRow, key: Supplement): string {
+  if (key === "duration") {
+    const found = knownDuration(record);
+    return found ? JSON.stringify([found.years, found.months, found.days]) : record.seniorityDuration === undefined ? "not-read" : "not-available";
+  }
+  const found = knownCounter(record, key);
+  return found ? JSON.stringify([found.value4, found.unit, found.dayBasis ?? null]) : record.counters === undefined ? "not-read" : "not-available";
+}
+// Toute répartition publiée est contrôlée avant les filtres, y compris les
+// groupes non lus/manquants et les différentes précisions ou unités imprimées.
+function printedPrivacyReason(scan: RhPayslipScan, key: Supplement, canEdit: boolean, threshold: number | null): string | null {
+  if (canEdit) return null;
+  if (threshold === null) return "Seuil de confidentialité non défini.";
+  for (const month of new Set(scan.records.map(record => record.month))) {
+    const records = scan.records.filter(record => record.month === month);
+    const grouped = new Map<string, RecordRow[]>();
+    for (const record of records) { const group = supplementKey(record, key); grouped.set(group, [...grouped.get(group) ?? [], record]); }
+    const groups = [...grouped.values(), records.filter(record => record.pdfHash !== null), records.filter(record => record.pdfHash === null)];
+    if (groups.some(group => people(group) > 0 && people(group) < threshold)) return "Répartition masquée sur toutes les périodes pour empêcher de déduire une valeur ou un petit groupe depuis les durées, compteurs et leur couverture.";
+  }
+  return null;
+}
+const durationLabel = (value: SeniorityDurationObservation) => [value.years === null ? null : `${value.years} an${value.years > 1 ? "s" : ""}`, value.months === null ? null : `${value.months} mois`, value.days === null ? null : `${value.days} jour${value.days > 1 ? "s" : ""}`].filter(value => value !== null).join(" · ");
+const counterUnit = (value: CounterObservation) => value.unit === "hours" ? "Heures" : value.unit === "unknown" ? "Unité non précisée" : value.dayBasis === "jours-ouvres" ? "Jours ouvrés" : value.dayBasis === "jours-ouvrables" ? "Jours ouvrables" : "Jours · décompte non précisé";
 
 /** Modèle agrégé partagé par l’écran et les exports ; aucun nom ni texte PDF. */
 export function buildCroiseePayslipTables(input: Input): ComplementTable[] {
@@ -74,7 +125,8 @@ export function buildCroiseePayslipTables(input: Input): ComplementTable[] {
   const source = `${SOURCE} ; bulletins ${scan.from} → ${scan.to} ; lecture ${readDate}`;
   const common = { source, sourceDate: readDate, status: "Lu dans les bulletins", sensitive: true };
   const protect = (table: ComplementTable, field: NumericField): ComplementTable => {
-    const reason = privacyReason(scan, field, canEdit, threshold);
+    const counter = COUNTER_KEYS[field];
+    const reason = privacyReason(scan, field, canEdit, threshold) ?? (counter && scan.records.some(record => record.counters !== undefined) ? printedPrivacyReason(scan, counter, canEdit, threshold) : null);
     return reason ? { ...table, rows: [], reason, population: null } : table;
   };
   const monthly = (field: NumericField, id: string, title: string, kind: "eur" | "etp", definition: string): ComplementTable => {
@@ -93,11 +145,23 @@ export function buildCroiseePayslipTables(input: Input): ComplementTable[] {
     monthly("overtimeGrossCents", "payslip-overtime-gross", "Heures supplémentaires explicites · brut", "eur", "Montant brut des rubriques explicitement qualifiées d’heures supplémentaires, sans reconstitution de cotisations ni de coût chargé."),
     monthly("iccpGrossCents", "payslip-iccp", "Indemnités compensatrices de congés payés · brut", "eur", "Montant brut des indemnités compensatrices de congés payés explicitement isolées. Les indemnités de congés ordinaires ne sont pas assimilées à une ICCP ; aucun coût chargé n’est reconstitué."),
   ];
-  if (chapter !== "absences" || !months.length) return [];
-  const month = months.at(-1)!;
+  if (!["absences", "effectifs"].includes(chapter) || !months.length) return [];
+  const month = [...months].sort().at(-1)!;
   const records = scan.records.filter(record => record.month === month);
+  const available = supported(scan, month);
+  const protectPrinted = (table: ComplementTable, key: Supplement): ComplementTable => {
+    const reason = printedPrivacyReason(scan, key, canEdit, threshold);
+    return reason ? { ...table, rows: [], reason, population: null } : table;
+  };
+  if (chapter === "effectifs") {
+    const grouped = new Map<string, RecordRow[]>();
+    for (const record of records) { const group = supplementKey(record, "duration"); grouped.set(group, [...grouped.get(group) ?? [], record]); }
+    const rows: ExportCell[][] = !available ? [[month, nd("Dernier mois sélectionné non couvert ; aucune durée d’un autre mois n’est reportée."), nd("Couverture non disponible.")]]
+      : [...grouped.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, group]) => [month, key === "not-read" ? nd("Durée non lue par cette version du lecteur ; relance les compléments des bulletins.") : key === "not-available" ? nd("Durée absente, ambiguë ou personne portant plusieurs bulletins au même mois.") : durationLabel(knownDuration(group[0])!), people(group)]);
+    return [protectPrinted({ ...common, id: "payslip-seniority-duration", title: `Ancienneté imprimée · bulletins de ${month}`, sourceDate: monthBounds(month).end, columns: [column("Mois du bulletin"), column("Durée imprimée"), column("Personnes", "nombre")], rows, definition: "Répartition des durées d’ancienneté explicitement imprimées dans les bulletins du dernier mois sélectionné. Une personne portant plusieurs bulletins au même mois est exclue faute de périmètre unique prouvé. Seules les composantes présentes sont affichées : une mention en années seules n’est pas transformée en années et zéro mois. Aucune moyenne, date d’ancienneté, continuité ou reprise légale n’est reconstituée. Aucune durée d’un mois précédent n’est reportée. La répartition et ses groupes non renseignés constituent la couverture des seuls bulletins accessibles, pas l’ensemble prouvé de la société.", population: people(records), reason: !rows.length ? "Aucun bulletin disponible pour le dernier mois sélectionné." : "Ancienneté indiquée par le bulletin ; distincte d’une validation des reprises et de l’ancienneté légale." }, "duration")];
+  }
   const counters: [NumericField, string][] = [["cpNBalanceDays4", "Congés payés N"], ["cpN1BalanceDays4", "Congés payés N−1"], ["rttBalanceDays4", "RTT"]];
-  return counters.map(([field, label]) => {
+  const totals = counters.map(([field, label]) => {
     const available = supported(scan, month);
     const bases: DayBasis[] = records.length ? [...new Set(records.map(record => dayBasis(record, field)))].sort() : ["jours-non-precises"];
     const rows = bases.map(basis => {
@@ -107,10 +171,22 @@ export function buildCroiseePayslipTables(input: Input): ComplementTable[] {
     });
     return protect({ ...common, id: `payslip-${field}`, title: `${label} · soldes des bulletins de ${month}`, sourceDate: monthBounds(month).end, columns: [column("Mois du bulletin"), column("Convention du compteur"), column("Somme des soldes lus (jours)", "etp"), column("Bulletins disponibles", "nombre"), column("Bulletins lus", "nombre"), column("Bulletins renseignés", "nombre")], rows, definition: `Compteur « ${label} », solde explicitement présenté en jours dans le bulletin de ${month}. Stock du dernier mois sélectionné uniquement : aucun cumul de mois, aucune reprise d’un mois précédent et aucune conversion en provision monétaire. Les compteurs d’une personne portant plusieurs bulletins dans le même mois, même pour des contrats différents, sont exclus : ils pourraient répéter le même stock. Les jours ouvrés/ouvrables ne sont pas convertis ni mélangés : une ligne par convention explicitement reconnue ; convention non précisée = aucune somme, même si des nombres ont été lus. ${incomplete}`, population: new Set(records.map(record => record.collaboratorId)).size, reason: "Somme des seuls soldes explicitement lus, par convention de décompte, à distinguer d’un solde exhaustif de la société. Les compteurs ambigus de personnes portant plusieurs bulletins dans le même mois sont exclus." }, field);
   });
+  if (!scan.records.some(record => record.counters !== undefined)) return totals;
+  const distributions = (Object.keys(COUNTER_LABELS) as CounterKey[]).map(key => {
+    const grouped = new Map<string, RecordRow[]>();
+    for (const record of records) { const group = supplementKey(record, key); grouped.set(group, [...grouped.get(group) ?? [], record]); }
+    const rows: ExportCell[][] = !available ? [[month, nd("Dernier mois sélectionné non couvert ; aucun compteur d’un autre mois n’est reporté."), "Unité non disponible", nd("Couverture non disponible.")]]
+      : [...grouped.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([groupKey, group]) => {
+        const found = knownCounter(group[0], key);
+        return [month, found?.value4 ?? nd(groupKey === "not-read" ? "Compteur non lu par cette version du lecteur." : "Compteur absent, ambigu ou personne portant plusieurs bulletins au même mois."), found ? counterUnit(found) : "Unité non disponible", people(group)];
+      });
+    return protectPrinted({ ...common, id: `payslip-counter-${key}`, title: `${COUNTER_LABELS[key]} · valeurs imprimées de ${month}`, sourceDate: monthBounds(month).end, columns: [column("Mois du bulletin"), column("Solde affiché", "etp"), column("Unité du bulletin"), column("Personnes", "nombre")], rows, definition: `Répartition des nombres explicitement imprimés dans la colonne Solde du compteur « ${COUNTER_LABELS[key]} ». Aucune somme entre personnes ou mois. L’unité absente reste « Unité non précisée » ; elle n’est ni assimilée à des jours, ni convertie. Les conventions de jours restent distinctes. Les personnes portant plusieurs bulletins dans le même mois sont exclues faute de périmètre unique prouvé. Les groupes non lus ou non renseignés montrent la couverture ; aucune absence n’est remplacée par zéro.`, population: people(records), reason: !rows.length ? "Aucun bulletin disponible pour le dernier mois sélectionné." : "Nombres tels qu’imprimés ; aucune somme ni conversion d’une unité non confirmée." }, key);
+  });
+  return [...totals, ...distributions];
 }
 
 export async function loadCroiseePayslipTables(ctx: CroiseeContext): Promise<ComplementTable[]> {
-  if (!["absences", "fixe-variable"].includes(ctx.chapter.id)) return [];
+  if (!["absences", "fixe-variable", "effectifs"].includes(ctx.chapter.id)) return [];
   if (ctx.service.value !== undefined) return unavailable("La ventilation historique des bulletins par service n’est pas prouvée. Retire le filtre pour consulter les valeurs de la société.");
   if (!ctx.period?.months.length) return unavailable("Choisis une période pour consulter les bulletins.");
   const pay = await ctx.load.payroll();

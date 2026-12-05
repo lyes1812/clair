@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { complementSheets } from "@/lib/croisee/complements-model";
 import type { RhPayslipField, RhPayslipScan } from "@/lib/payroll/rh-payslips";
+import type { CounterObservation, PrintedCounters, SeniorityDurationObservation } from "@/lib/payroll/rh-payslip-supplements";
 import type { CroiseeContext } from "@/app/e/[slug]/studio-rh/masse-salariale/croisee/context";
 const m = vi.hoisted(() => ({ scan: vi.fn(), active: vi.fn() }));
 vi.mock("@/lib/payroll/rh-payslips-store", () => ({ loadRhPayslipScan: (...args: unknown[]) => m.scan(...args) }));
@@ -9,9 +10,76 @@ import { buildCroiseePayslipTables, loadCroiseePayslipTables } from "@/app/e/[sl
 
 const SYNC = "10000000-0000-4000-8000-000000000001";
 const fields: RhPayslipField[] = ["baseSalaryCents", "overtimeHours4", "overtimeGrossCents", "iccpGrossCents", "cpNBalanceDays4", "cpN1BalanceDays4", "rttBalanceDays4", "seniorityDate"];
-const record = (key: string, month = "2026-10", values: Partial<Record<RhPayslipField, number | string>> = {}) => ({
+const record = (key: string, month = "2026-10", values: Partial<Record<RhPayslipField, number | string>> = {}): RhPayslipScan["records"][number] => ({
   month, contractId: `CONTRAT_SECRET_${key}`, payslipId: `PDF_SECRET_${key}_${month}`, collaboratorId: `PERSONNE_SECRET_${key}`, pdfHash: "a".repeat(64), parserVersion: "fictif-v1",
   fields: Object.fromEntries(fields.map(field => [field, values[field] === undefined ? { status: "missing", value: null, code: "not-present", page: null, line: null } : { status: "value", value: values[field], code: "explicit-value", page: 1, line: 12, ...(["cpNBalanceDays4", "cpN1BalanceDays4", "rttBalanceDays4"].includes(field) ? { dayBasis: "jours-ouvres" } : {}) }])) as RhPayslipScan["records"][number]["fields"],
+});
+
+const printedCounter = (value4: number | null, unit: CounterObservation["unit"] = "unknown", dayBasis?: CounterObservation["dayBasis"]): CounterObservation => ({ status: value4 === null ? "missing" : "value", value4, unit, code: value4 === null ? "not-present" : "explicit-value", page: value4 === null ? null : 1, line: value4 === null ? null : 30, ...(dayBasis ? { dayBasis } : {}) });
+const printedCounters = (cpN = 35_000): PrintedCounters => ({ cpN: printedCounter(cpN), cpN1: printedCounter(null), rtt: printedCounter(22_500, "hours") });
+const printedDuration = (years: number | null, months: number | null = null, days: number | null = null): SeniorityDurationObservation => ({ status: "value", code: "explicit-value", page: 1, line: 4, years, months, days });
+const printedInput = () => {
+  const x = input(); x.scan.records = x.scan.records.filter(record => record.month === "2026-10");
+  for (const record of x.scan.records) { record.counters = printedCounters(); record.seniorityDuration = printedDuration(2); }
+  return x;
+};
+describe("Croisée : nombres des compteurs et durées tels qu’imprimés", () => {
+  it("montre les nombres d’unité inconnue sans leur inventer des jours ou une somme", () => {
+    const tables = buildCroiseePayslipTables({ ...printedInput(), chapter: "absences" });
+    const table = tables.find(table => table.id === "payslip-counter-cpN")!;
+    expect(table.rows).toEqual([["2026-10", 35_000, "Unité non précisée", 2]]);
+    expect(table.columns[1].label).toBe("Solde affiché");
+    expect(table.definition).toContain("Aucune somme");
+    expect(tables.find(table => table.id === "payslip-cpNBalanceDays4")!.rows[0][2]).toEqual({ nd: expect.stringContaining("aucune somme") });
+    expect(tables.find(table => table.id === "payslip-counter-rtt")!.rows).toEqual([["2026-10", 22_500, "Heures", 2]]);
+  });
+  it("sépare valeurs, unités et conventions même lorsque les nombres imprimés sont égaux", () => {
+    const x = printedInput(); x.scan.records[1].counters!.cpN = printedCounter(35_000, "days", "jours-ouvres");
+    const table = buildCroiseePayslipTables({ ...x, chapter: "absences" }).find(table => table.id === "payslip-counter-cpN")!;
+    expect(table.rows).toHaveLength(2);
+    expect(table.rows).toContainEqual(["2026-10", 35_000, "Unité non précisée", 1]);
+    expect(table.rows).toContainEqual(["2026-10", 35_000, "Jours ouvrés", 1]);
+    expect(buildCroiseePayslipTables({ ...x, chapter: "absences" }).find(table => table.id === "payslip-cpNBalanceDays4")!.rows).toContainEqual(["2026-10", "Jours ouvrés", 35_000, 1, 1, 1]);
+  });
+  it("affiche les seules composantes d’ancienneté imprimées et ne calcule ni moyenne ni date", () => {
+    const x = printedInput(); x.scan.records[1].seniorityDuration = printedDuration(2, 0, 3);
+    const table = buildCroiseePayslipTables({ ...x, chapter: "effectifs" })[0];
+    expect(table.rows).toContainEqual(["2026-10", "2 ans", 1]);
+    expect(table.rows).toContainEqual(["2026-10", "2 ans · 0 mois · 3 jours", 1]);
+    expect(table.definition).toContain("Aucune moyenne");
+    expect(table.definition).toContain("zéro mois");
+    expect(JSON.stringify(table)).not.toMatch(/PERSONNE_SECRET|CONTRAT_SECRET|PDF_SECRET|2022-01-01/);
+  });
+  it("ne prend pas une ancienne version non lue pour une absence ou une durée nulle", () => {
+    const table = buildCroiseePayslipTables({ ...input(), chapter: "effectifs" })[0];
+    expect(table.rows).toEqual([["2026-10", { nd: expect.stringContaining("non lue par cette version") }, 2]]);
+    expect(buildCroiseePayslipTables({ ...printedInput(), chapter: "effectifs", months: ["2026-11"] })[0].rows).toEqual([]);
+  });
+  it("exclut les compteurs et durées des personnes à plusieurs bulletins sans muter le scan", () => {
+    const x = printedInput(); const extra = structuredClone(x.scan.records[0]); extra.contractId += "-second"; extra.payslipId += "-second"; x.scan.records.push(extra);
+    const before = JSON.stringify(x.scan);
+    const counters = buildCroiseePayslipTables({ ...x, chapter: "absences" }).find(table => table.id === "payslip-counter-cpN")!;
+    expect(counters.rows).toContainEqual(["2026-10", 35_000, "Unité non précisée", 1]);
+    expect(counters.rows).toContainEqual(["2026-10", { nd: expect.stringContaining("plusieurs bulletins") }, "Unité non disponible", 1]);
+    const tenure = buildCroiseePayslipTables({ ...x, chapter: "effectifs" })[0];
+    expect(tenure.rows).toContainEqual(["2026-10", "2 ans", 1]);
+    expect(tenure.rows).toContainEqual(["2026-10", { nd: expect.stringContaining("plusieurs bulletins") }, 1]);
+    expect(JSON.stringify(x.scan)).toBe(before);
+  });
+  it("masque toute la répartition sur tous les mois dès qu’un petit groupe de valeur, unité ou durée existe", () => {
+    const x = printedInput(); x.canEdit = false; x.threshold = 2;
+    expect(buildCroiseePayslipTables({ ...x, chapter: "effectifs" })[0].rows).toEqual([["2026-10", "2 ans", 2]]);
+    x.scan.records[1].seniorityDuration = printedDuration(2, 0);
+    expect(buildCroiseePayslipTables({ ...x, chapter: "effectifs" })[0].rows).toEqual([]);
+    x.scan.records.push({ ...record("ANCIEN", "2026-09"), counters: printedCounters(1) });
+    expect(buildCroiseePayslipTables({ ...x, chapter: "absences" }).filter(table => table.id === "payslip-counter-cpN" || table.id === "payslip-cpNBalanceDays4").every(table => table.rows.length === 0)).toBe(true);
+  });
+  it("ne reporte aucune durée ni compteur vers un mois non couvert", () => {
+    const x = printedInput();
+    const counters = buildCroiseePayslipTables({ ...x, chapter: "absences", months: ["2026-12"] }).find(table => table.id === "payslip-counter-cpN")!;
+    expect(counters.rows[0][1]).toEqual({ nd: expect.stringContaining("aucun compteur d’un autre mois") });
+    expect(buildCroiseePayslipTables({ ...x, chapter: "effectifs", months: ["2026-12"] })[0].rows[0][1]).toEqual({ nd: expect.stringContaining("aucune durée d’un autre mois") });
+  });
 });
 const scan = (): RhPayslipScan => ({ version: 1, id: "10000000-0000-4000-8000-000000000002", payrollSyncId: SYNC, companyId: "fictif-a", from: "2026-09", to: "2026-11", status: "complete", startedAt: "2026-12-05T10:00:00Z", finishedAt: "2026-12-05T10:05:00Z", closedMonths: ["2026-09", "2026-10", "2026-11"], unavailableMonths: [], totalCollaborators: 2, completedCollaborators: 2, checkedPayslips: 3, records: [record("A", "2026-09", { cpNBalanceDays4: 900_000, baseSalaryCents: 2_000_00 }), record("A", "2026-10", { baseSalaryCents: 2_000_00, overtimeHours4: 15_000, overtimeGrossCents: 3_000, iccpGrossCents: 12_345, cpNBalanceDays4: 12_500, cpN1BalanceDays4: 80_000, rttBalanceDays4: -5_000 }), record("B", "2026-10", { baseSalaryCents: 3_000_00, overtimeHours4: 22_500, overtimeGrossCents: 4_500, cpNBalanceDays4: 27_500, cpN1BalanceDays4: 20_000 })], issues: [] });
 const input = (): Parameters<typeof buildCroiseePayslipTables>[0] => ({ scan: scan(), chapter: "fixe-variable", months: ["2026-10"], canEdit: true, threshold: 5 });

@@ -203,7 +203,7 @@ async function runRhPayslipScanForCompany(workspaceId: string, scanId: string) {
     if (reconciled.evidence.length > MAX_RECORDS) throw new RhPayslipError('document-limit');
     scan.records = reconciled.records;
     if (!scan.checkedPayslips) addIssue(scan, 'no-payslips');
-    scan.status = scan.unavailableMonths.length || scan.issues.length || scan.records.some(row => RH_PAYSLIP_FIELDS.some(field => row.fields[field].status === 'review')) ? 'partial' : 'complete';
+    scan.status = scan.unavailableMonths.length || scan.issues.length || scan.records.some(row => RH_PAYSLIP_FIELDS.some(field => row.fields[field].status === 'review') || Object.values(row.counters ?? {}).some(value => value.status === 'review') || row.seniorityDuration?.status === 'review') ? 'partial' : 'complete';
     scan.finishedAt = new Date().toISOString();
     await checkpoint(workspaceId, scan, job, reconciled.evidence);
     await withWorkspace(workspaceId, tx => tx.insert(workspaceEvent).values({ workspaceId, companyId: sql`current_setting('app.company_id', true)::uuid`, actorUserId: job.actorUserId, kind: 'setting.changed', detail: { key: 'rh.payroll.rhPayslips', operation: 'finished', status: scan.status, count: scan.checkedPayslips } }));

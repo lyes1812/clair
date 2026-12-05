@@ -107,10 +107,119 @@ describe('Compléments RH des bulletins — données entièrement fictives', () 
     expect(parsed.fields.seniorityDate).toEqual({ status: 'value', code: 'explicit-value', value: '2022-01-15', page: 1, line: 3 });
     expect(JSON.stringify(parsed)).not.toMatch(/NIR|entree|10\/03\/2024/);
   });
-  it('une ancienneté en années ou une date impossible reste à vérifier', () => {
-    for (const text of ['Ancienneté : 2 ans', 'Date ancienneté : 31/02/2022', 'Date ancienneté : 01/01/2022 et 01/01/2023']) {
+  it('une date impossible ou ambiguë reste à vérifier', () => {
+    for (const text of ['Date ancienneté : 31/02/2022', 'Date ancienneté : 01/01/2022 et 01/01/2023']) {
       expect(parseRhPayslipRows([row(1, [item(text, 20, 350)])]).fields.seniorityDate).toMatchObject({ status: 'review', code: 'date-invalid', value: null });
     }
+  });
+  it('conserve les compteurs imprimés sans unité, sans les transformer en jours', () => {
+    const parsed = parseRhPayslipRows([counterHeader(1, ''), counter('CP N', '6,25'), counter('CP N-1', '3,50', 3), counter('RTT', '1,25', 4)]);
+    expect(parsed.counters?.cpN).toMatchObject({ status: 'value', value4: 62500, unit: 'unknown', code: 'explicit-value' });
+    expect(parsed.counters?.cpN1).toMatchObject({ status: 'value', value4: 35000, unit: 'unknown' });
+    expect(parsed.counters?.rtt).toMatchObject({ status: 'value', value4: 12500, unit: 'unknown' });
+    expect(parsed.fields.cpNBalanceDays4).toMatchObject({ status: 'review', value: null, code: 'unit-unconfirmed' });
+    expect(parsed.counters?.cpN).not.toHaveProperty('dayBasis');
+  });
+  it('conserve une unité heures imprimée sans conversion implicite', () => {
+    const parsed = parseRhPayslipRows([counterHeader(1, 'heures'), counter('RTT', '3,7500')]);
+    expect(parsed.counters?.rtt).toMatchObject({ status: 'value', value4: 37500, unit: 'hours' });
+    expect(parsed.fields.rttBalanceDays4).toMatchObject({ status: 'review', value: null, code: 'unit-unconfirmed' });
+  });
+  it('autorise un solde explicitement négatif, sans autoriser un salaire négatif', () => {
+    const parsed = parseRhPayslipRows([counterHeader(), counter('CP N', '-1,5000')]);
+    expect(parsed.counters?.cpN).toMatchObject({ status: 'value', value4: -15000, unit: 'days', dayBasis: 'jours-ouvres' });
+    expect(parsed.fields.cpNBalanceDays4).toMatchObject({ status: 'value', value: -15000 });
+    expect(parseRhPayslipRows([header(), payrollRow('Salaire de base', '-100,00')]).fields.baseSalaryCents.status).toBe('review');
+  });
+  it('borne les colonnes externes CP pour exclure une autre colonne numérique inconnue', () => {
+    const source = [
+      row(1, [item('Congés', 375, 60)]),
+      row(2, [item('AUTRE COMPTEUR FICTIF', 405, 20), item('CP N-1', 460, 20), item('CP N', 500, 20), item('RTT', 540, 20)]),
+      row(3, [item('Solde', 375, 30), item('99,00', 420, 20), item('4,25', 460, 20), item('2,50', 500, 20), item('1,75', 540, 20)]),
+    ];
+    const parsed = parseRhPayslipRows(source);
+    expect(parsed.counters?.cpN1).toMatchObject({ status: 'value', value4: 42500, unit: 'unknown' });
+    expect(parsed.counters?.cpN).toMatchObject({ status: 'value', value4: 25000, unit: 'unknown' });
+    expect(parsed.counters?.rtt).toMatchObject({ status: 'value', value4: 17500, unit: 'unknown' });
+    expect(JSON.stringify(parsed)).not.toContain('990000');
+  });
+  it('un résumé Restant non reconnu ne crée pas de doublon avec la table Solde d’une autre page', () => {
+    const parsed = parseRhPayslipRows([
+      row(1, [item('Pris', 280), item('Acquis', 350), item('Restant', 420)]), counter('CP N', '99,00'),
+      row(1, [item('CP N-1', 460, 20), item('CP N', 500, 20), item('RTT', 540, 20)], 3),
+      row(2, [item('Solde', 375, 30), item('4,25', 460, 20), item('2,50', 500, 20), item('1,75', 540, 20)], 3),
+    ]);
+    expect(parsed.counters?.cpN).toMatchObject({ status: 'value', value4: 25000, unit: 'unknown', page: 3 });
+    expect(parsed.fields.cpNBalanceDays4).toMatchObject({ status: 'review', code: 'unit-unconfirmed', value: null });
+  });
+  it('ne prend pas l’unité jours d’un bloc voisin éloigné du tableau des compteurs', () => {
+    const parsed = parseRhPayslipRows([
+      row(1, [item('Résumé en jours ouvrés', 20, 160), item('Congés', 375, 60)]),
+      row(2, [item('CP N-1', 460, 20), item('CP N', 500, 20), item('RTT', 540, 20)]),
+      row(3, [item('Solde', 375, 30), item('4,25', 460, 20), item('2,50', 500, 20), item('1,75', 540, 20)]),
+    ]);
+    expect(parsed.counters?.cpN).toMatchObject({ status: 'value', unit: 'unknown', value4: 25000 });
+    expect(parsed.fields.cpNBalanceDays4).toMatchObject({ status: 'review', code: 'unit-unconfirmed', value: null });
+  });
+  it('ne reconnaît jamais CP N-2 comme CP N', () => {
+    const parsed = parseRhPayslipRows([counterHeader(), counter('CP N-2', '9,00')]);
+    expect(parsed.counters?.cpN.status).toBe('missing');
+    expect(parsed.counters?.cpN1.status).toBe('missing');
+    expect(parsed.fields.cpNBalanceDays4.status).toBe('missing');
+  });
+  it('recompose CP / N- / 1 avant de rechercher la première valeur numérique', () => {
+    const label = row(2, [item('CP', 20, 12), item('N-', 35, 10), item('1', 48, 5), item('25,00', 280), item('18,00', 350), item('6,25', 420, 50)]);
+    const parsed = parseRhPayslipRows([counterHeader(), label]);
+    expect(parsed.counters?.cpN1).toMatchObject({ status: 'value', value4: 62500 });
+    expect(parsed.counters?.cpN.status).toBe('missing');
+  });
+  it('lit une durée d’ancienneté imprimée et laisse ses composantes absentes nulles', () => {
+    for (const [text, expected] of [
+      ['Ancienneté : 3 ans 2 mois 5 jours', { years: 3, months: 2, days: 5 }],
+      ['Ancienneté : 4 ans', { years: 4, months: null, days: null }],
+      ['Ancienneté : 7 mois', { years: null, months: 7, days: null }],
+      ['Ancienneté : 0 an, 0 mois et 0 jour', { years: 0, months: 0, days: 0 }],
+    ] as const) {
+      const parsed = parseRhPayslipRows([row(1, [item(text, 20, 300)])]);
+      expect(parsed.seniorityDuration).toMatchObject({ status: 'value', code: 'explicit-value', ...expected });
+      expect(parsed.fields.seniorityDate).toMatchObject({ status: 'missing', code: 'not-present', value: null });
+    }
+  });
+  it('isole la cellule de durée et ignore le nombre sans rapport situé à droite', () => {
+    const parsed = parseRhPayslipRows([row(1, [item('ANCIENNETÉ', 220, 40), item('3 ans 2 mois', 325, 50), item('151,67', 535, 40)])]);
+    expect(parsed.seniorityDuration).toMatchObject({ status: 'value', years: 3, months: 2, days: null });
+    expect(JSON.stringify(parsed)).not.toContain('151,67');
+  });
+  it('une date d’entrée adjacente ne devient jamais une date d’ancienneté', () => {
+    for (const items of [
+      [item('Ancienneté : 3 ans Date entrée : 10/03/2024', 20, 400)],
+      [item('ANCIENNETÉ', 220, 40), item('3 ans 2 mois', 325, 50), item('Date entrée', 400, 60), item('10/03/2024', 470, 60)],
+    ]) {
+      const parsed = parseRhPayslipRows([row(1, items)]);
+      expect(parsed.seniorityDuration).toMatchObject({ status: 'value', years: 3 });
+      expect(parsed.fields.seniorityDate.status).toBe('missing');
+    }
+  });
+  it('déduplique le même en-tête d’ancienneté répété sur plusieurs pages, mais bloque les conflits', () => {
+    const first = row(1, [item('ANCIENNETÉ', 220, 40), item('3 ans 2 mois', 325, 50)]);
+    expect(parseRhPayslipRows([first, { ...first, page: 2 }, { ...first, page: 3 }]).seniorityDuration).toMatchObject({ status: 'value', years: 3, months: 2 });
+    expect(parseRhPayslipRows([first, row(1, [item('ANCIENNETÉ', 220, 40), item('4 ans 2 mois', 325, 50)], 2)]).seniorityDuration).toMatchObject({ status: 'review', code: 'duplicate-field', years: null, months: null, days: null });
+    expect(parseRhPayslipRows([first, { ...first, line: 2 }]).seniorityDuration?.status).toBe('review');
+    expect(parseRhPayslipRows([row(1, [item('Ancienneté : 2 ans', 20, 130), item('Ancienneté : 3 ans', 300, 130)])]).seniorityDuration).toMatchObject({ status: 'review', code: 'duplicate-field', years: null });
+  });
+  it('refuse une durée malformée, négative, future, excessive ou une composante répétée', () => {
+    for (const text of ['Ancienneté : -2 ans', 'Ancienneté future : 2 ans', 'Ancienneté : 81 ans', 'Ancienneté : 2 ans 12 mois', 'Ancienneté : 32 jours', 'Ancienneté : 2 ans 3 ans', 'Ancienneté : 1,5 an', 'Ancienneté : 2 ans 40']) {
+      expect(parseRhPayslipRows([row(1, [item(text, 20, 350)])]).seniorityDuration).toMatchObject({ status: 'review', years: null, months: null, days: null });
+    }
+    expect(parseRhPayslipRows([row(1, [item('Date ancienneté : 01/01/2099', 20, 300)])], '2026-11').fields.seniorityDate.status).toBe('review');
+  });
+  it('rend les nouvelles observations manquantes ou indisponibles explicitement, sans aucun zéro implicite', async () => {
+    const missing = parseRhPayslipRows([row(1, [item('AUCUNE DONNÉE FICTIVE', 20, 300)])]);
+    expect(missing.counters?.cpN).toMatchObject({ status: 'missing', code: 'not-present', value4: null, unit: 'unknown' });
+    expect(missing.seniorityDuration).toMatchObject({ status: 'missing', code: 'not-present', years: null, months: null, days: null });
+    const invalid = await extractRhPayslip(new Uint8Array());
+    expect(invalid.counters?.cpN).toMatchObject({ status: 'review', value4: null });
+    expect(invalid.seniorityDuration).toMatchObject({ status: 'review', years: null, months: null, days: null });
   });
   it('aucune ligne explicite signifie missing, zéro imprimé signifie zéro vérifié', () => {
     const missing = parseRhPayslipRows([header(), payrollRow('Salaire brut', '3000,00')]);
@@ -173,7 +282,7 @@ describe('Compléments RH des bulletins — données entièrement fictives', () 
     expect(parseRhPayslipRows([header(), payrollRow('Salaire de base', '3000,00')], '2026-11').fields.baseSalaryCents.status).toBe('value');
   });
   it('rejette les lignes malformées et métadonnées dupliquées, sans propager leur contenu', () => {
-    for (const rows of [[], [row(1, [item('SECRET FICTIF', NaN)])], [header(), header()]]) {
+    for (const rows of [[], [null] as unknown as RcPayslipTextRow[], [row(1, [null] as unknown as RcPayslipTextItem[])], [row(1, [item('SECRET FICTIF', NaN)])], [header(), header()]]) {
       const parsed = parseRhPayslipRows(rows);
       expect(RH_PAYSLIP_FIELDS.every(field => parsed.fields[field].code === 'unreadable-text')).toBe(true);
       expect(JSON.stringify(parsed)).not.toMatch(/SECRET/);

@@ -8,7 +8,11 @@ import type { RhPayslipRecord, RhPayslipEvidence } from "./rh-payslips";
 
 export type RhReadDependencies = { list: typeof listPayFitPayslips; fetch: typeof fetchPayFitPayslip; extract: typeof extractRhPayslip };
 const defaults: RhReadDependencies = { list: listPayFitPayslips, fetch: fetchPayFitPayslip, extract: extractRhPayslip };
-export const unreadRhPayslip = (code: RhPayslipCode): RhPayslipExtraction => ({ parserVersion: RH_PAYSLIP_PARSER_VERSION, fields: Object.fromEntries(RH_PAYSLIP_FIELDS.map(field => [field, { status: "review", value: null, code, page: null, line: null }])) as RhPayslipExtraction["fields"] });
+export const unreadRhPayslip = (code: RhPayslipCode): RhPayslipExtraction => {
+  const common = { status: "review" as const, code, page: null, line: null };
+  const counter = () => ({ ...common, value4: null, unit: "unknown" as const });
+  return { parserVersion: RH_PAYSLIP_PARSER_VERSION, fields: Object.fromEntries(RH_PAYSLIP_FIELDS.map(field => [field, { ...common, value: null }])) as RhPayslipExtraction["fields"], counters: { cpN: counter(), cpN1: counter(), rtt: counter() }, seniorityDuration: { ...common, years: null, months: null, days: null } };
+};
 
 /** Une nouvelle empreinte ne devient jamais sa propre validation à la relance suivante. */
 export function reconcileRhPayslipEvidence(records: RhPayslipRecord[], previous: RhPayslipEvidence[]): { records: RhPayslipRecord[]; evidence: RhPayslipEvidence[] } {

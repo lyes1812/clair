@@ -1,7 +1,8 @@
 import { isIsoDate, isMonth } from '@/lib/connectors/months';
 import { withRcPayslipRows, type RcPayslipTextItem, type RcPayslipTextRow } from './rc-payslip-parser';
+import type { CounterObservation, PrintedCounters, SeniorityDurationObservation } from './rh-payslip-supplements';
 
-export const RH_PAYSLIP_PARSER_VERSION = 'payfit-rh-coordinate-v1';
+export const RH_PAYSLIP_PARSER_VERSION = 'payfit-rh-coordinate-v2';
 export const RH_PAYSLIP_FIELDS = ['baseSalaryCents', 'overtimeHours4', 'overtimeGrossCents', 'iccpGrossCents', 'cpNBalanceDays4', 'cpN1BalanceDays4', 'rttBalanceDays4', 'seniorityDate'] as const;
 export type RhPayslipField = typeof RH_PAYSLIP_FIELDS[number];
 export const RH_PAYSLIP_CODES = ['explicit-value', 'not-present', 'unreadable-text', 'invalid-pdf', 'pdf-unreadable', 'page-limit', 'text-limit', 'column-unrecognized', 'value-ambiguous', 'signed-or-corrected', 'duplicate-field', 'unit-unconfirmed', 'date-invalid', 'unsafe-value', 'period-mismatch', 'invalid-period', 'multiple-payslips', 'pdf-unavailable', 'pdf-content-changed', 'pdf-invalid-response', 'pdf-not-found', 'pdf-timeout'] as const;
@@ -9,7 +10,7 @@ export type RhPayslipCode = typeof RH_PAYSLIP_CODES[number];
 export type RhPayslipDayBasis = 'jours-ouvres' | 'jours-ouvrables' | 'jours-non-precises';
 export type RhPayslipObservation<T extends number | string = number | string> = { status: 'value' | 'missing' | 'review'; value: T | null; code: RhPayslipCode; page: number | null; line: number | null; dayBasis?: RhPayslipDayBasis };
 export type RhPayslipFields = { [K in RhPayslipField]: RhPayslipObservation<K extends 'seniorityDate' ? string : number> };
-export type RhPayslipExtraction = { parserVersion: string; fields: RhPayslipFields };
+export type RhPayslipExtraction = { parserVersion: string; fields: RhPayslipFields; counters?: PrintedCounters; seniorityDuration?: SeniorityDurationObservation };
 type Row = RcPayslipTextRow;
 type Item = RcPayslipTextItem;
 type Column = { x: number; role: 'quantity' | 'employee' | 'employer' | 'rate' | 'other' };
@@ -17,8 +18,12 @@ const normalized = (text: string) => text.normalize('NFKD').replace(/[\u0300-\u0
 const plain = (row: Row) => row.items.map(item => item.text).join(' ').replace(/\s+/g, ' ').trim();
 const observation = <T extends number | string>(status: RhPayslipObservation<T>['status'], code: RhPayslipCode, row?: Row, value: T | null = null): RhPayslipObservation<T> => ({ status, code, value, page: row?.page ?? null, line: row?.line ?? null });
 function empty(status: 'missing' | 'review' = 'missing', code: RhPayslipCode = 'not-present'): RhPayslipExtraction {
-  return { parserVersion: RH_PAYSLIP_PARSER_VERSION, fields: Object.fromEntries(RH_PAYSLIP_FIELDS.map(field => [field, observation(status, code)])) as RhPayslipFields };
+  return { parserVersion: RH_PAYSLIP_PARSER_VERSION, fields: Object.fromEntries(RH_PAYSLIP_FIELDS.map(field => [field, observation(status, code)])) as RhPayslipFields,
+    counters: { cpN: counterObservation(status, code), cpN1: counterObservation(status, code), rtt: counterObservation(status, code) },
+    seniorityDuration: durationObservation(status, code) };
 }
+function counterObservation(status: CounterObservation['status'], code: RhPayslipCode, row?: Row): CounterObservation { return { status, code, page: row?.page ?? null, line: row?.line ?? null, value4: null, unit: 'unknown' }; }
+function durationObservation(status: SeniorityDurationObservation['status'], code: RhPayslipCode, row?: Row): SeniorityDurationObservation { return { status, code, page: row?.page ?? null, line: row?.line ?? null, years: null, months: null, days: null }; }
 const correction = (text: string) => /\b(?:regularisation|rectificatif|annule|annulation|correction|rappel|cumul|annuel|annuelle)\b/.test(normalized(text));
 
 /** Entiers exacts : aucun nombre flottant, aucune valeur absente assimilée à zéro. */
@@ -32,7 +37,7 @@ function scaled(value: string, digits: 2 | 4): number | null {
 const numeric = (item: Item) => /^[\s+−–()\-]*\d[\d\s.,%€)\u00a0\u202f]*$/.test(item.text.trim());
 function cells(row: Row): Item[] {
   const result: Item[] = [];
-  for (const item of [...row.items].sort((a, b) => a.x - b.x)) {
+  for (const item of counterLabelCells(row)) {
     const previous = result.at(-1), gap = previous ? item.x - previous.x - previous.width : Infinity;
     // pdf.js peut fragmenter un nombre ou une étiquette sans changer ses coordonnées.
     if (previous && gap >= -1 && gap <= 4 && /^[+−–-]?\d{1,3}(?:[ \u00a0\u202f]\d{3})*$/.test(previous.text.trim()) && /^\d{3}(?:[,.]\d{1,4})?$/.test(item.text.trim())) {
@@ -43,9 +48,23 @@ function cells(row: Row): Item[] {
   }
   return result;
 }
+/** « CP », « N- », « 1 » est une étiquette : le 1 n'est pas une valeur du compteur. */
+function counterLabelCells(row: Row): Item[] {
+  const sorted = [...row.items].sort((a, b) => a.x - b.x), result: Item[] = [];
+  for (let index = 0; index < sorted.length; index++) {
+    const item = sorted[index], next = sorted[index + 1], after = sorted[index + 2];
+    const gap = (a: Item, b: Item) => b.x - a.x - a.width;
+    if (/^(?:cp|conges payes)\s+n\s*[-−–]$/.test(normalized(item.text)) && next?.text.trim() === '1' && gap(item, next) >= -1 && gap(item, next) <= 12) {
+      result.push({ ...item, text: `${item.text}1`, width: next.x + next.width - item.x }); index++;
+    } else if (/^(?:cp|conges payes)$/.test(normalized(item.text)) && next && /^n\s*[-−–]$/i.test(next.text.trim()) && after?.text.trim() === '1' && gap(item, next) >= -1 && gap(item, next) <= 12 && gap(next, after) >= -1 && gap(next, after) <= 12) {
+      result.push({ ...item, text: `${item.text} N-1`, width: after.x + after.width - item.x }); index += 2;
+    } else result.push({ ...item });
+  }
+  return result;
+}
 function headerCells(row: Row): Item[] {
   const result: Item[] = [];
-  for (const item of [...row.items].sort((a, b) => a.x - b.x)) {
+  for (const item of counterLabelCells(row)) {
     const previous = result.at(-1), gap = previous ? item.x - previous.x - previous.width : Infinity;
     const prefix = previous ? normalized(previous.text) : '';
     if (previous && gap >= -1 && gap <= 9 && (/^(?:a|part|charges?|cotisations?|taux|taux ou|conges|conges payes|cp|solde|en)$/.test(prefix))) {
@@ -98,18 +117,20 @@ function payrollColumns(rows: Row[], at: number): Column[] | null {
   }
   return null;
 }
-function valueInColumn(row: Row, columns: Column[], role: 'employee' | 'quantity', digits: 2 | 4): RhPayslipObservation<number> {
+function valueInColumn(row: Row, columns: Column[], role: 'employee' | 'quantity', digits: 2 | 4, signedStock = false): RhPayslipObservation<number> {
   const index = columns.findIndex(column => column.role === role);
   if (index < 0 || columns.filter(column => column.role === role).length !== 1) return observation('review', 'column-unrecognized', row);
   const column = columns[index];
-  const left = index === 0 ? column.x - 65 : (columns[index - 1].x + column.x) / 2;
-  const right = index === columns.length - 1 ? column.x + 65 : (column.x + columns[index + 1].x) / 2;
+  // Les compteurs peuvent avoir une autre colonne non reconnue à gauche. La
+  // demi-distance au voisin borne aussi les colonnes externes du tableau.
+  const left = index === 0 ? column.x - (signedStock && columns.length > 1 ? (columns[1].x - column.x) / 2 : 65) : (columns[index - 1].x + column.x) / 2;
+  const right = index === columns.length - 1 ? column.x + (signedStock && columns.length > 1 ? (column.x - columns[index - 1].x) / 2 : 65) : (column.x + columns[index + 1].x) / 2;
   const values = cells(row).filter(item => item.x + item.width / 2 >= left && item.x + item.width / 2 < right && numeric(item));
   if (values.length !== 1) return observation('review', 'value-ambiguous', row);
-  if (/^[\s(−–-]/.test(values[0].text.trim()) && /[−–(-]/.test(values[0].text)) return observation('review', 'signed-or-corrected', row);
+  if (!signedStock && /^[\s(−–-]/.test(values[0].text.trim()) && /[−–(-]/.test(values[0].text)) return observation('review', 'signed-or-corrected', row);
   const value = scaled(values[0].text, digits);
   if (value === null) return observation('review', 'value-ambiguous', row);
-  if (value < 0) return observation('review', 'signed-or-corrected', row);
+  if (value < 0 && !signedStock) return observation('review', 'signed-or-corrected', row);
   return observation('value', 'explicit-value', row, value);
 }
 function dateValue(text: string): string | null {
@@ -118,14 +139,67 @@ function dateValue(text: string): string | null {
 }
 function counterKind(label: string): 'cpN1BalanceDays4' | 'cpNBalanceDays4' | 'rttBalanceDays4' | null {
   return /^(?:conges payes|cp)\s+(?:n\s*[-−–]\s*1|n1|n\s*[-−–]\s*un)\b/.test(label) ? 'cpN1BalanceDays4'
-    : /^(?:conges payes|cp)\s+n\b/.test(label) ? 'cpNBalanceDays4'
+    : /^(?:conges payes|cp)\s+n\b(?!\s*[-−–]|\s*\d)/.test(label) ? 'cpNBalanceDays4'
       : /^(?:rtt|jours? (?:de )?rtt)\b/.test(label) ? 'rttBalanceDays4' : null;
 }
-function daysBasis(rows: Row[], headerIndex: number, label: string): RhPayslipDayBasis | null {
-  const unitText = normalized([...rows.slice(Math.max(0, headerIndex - 1), headerIndex + 1).filter(row => row.page === rows[headerIndex].page).map(plain), label].join(' '));
-  if (!/\bjours?\b/.test(unitText) || /\bheures?\b/.test(unitText)) return null;
+function counterUnit(rows: Row[], headerIndex: number, label: string, region: { left: number; right: number }): Pick<CounterObservation, 'unit' | 'dayBasis'> | null {
+  // Une mention « jours » dans un bloc voisin ne définit pas ce compteur.
+  const localRows = rows.slice(Math.max(0, headerIndex - 1), headerIndex + 1).filter(row => row.page === rows[headerIndex].page);
+  const unitText = normalized([...localRows.flatMap(row => row.items.filter(item => item.x + item.width / 2 >= region.left && item.x + item.width / 2 <= region.right).map(item => item.text)), label].join(' '));
+  const days = /\bjours?\b/.test(unitText), hours = /\bheures?\b/.test(unitText);
+  if (days && hours) return null;
+  if (!days) return { unit: hours ? 'hours' : 'unknown' };
   const ouvres = /\bjours? ouvres\b/.test(unitText), ouvrables = /\bjours? ouvrables\b/.test(unitText);
-  return ouvres && ouvrables ? null : ouvres ? 'jours-ouvres' : ouvrables ? 'jours-ouvrables' : 'jours-non-precises';
+  return ouvres && ouvrables ? null : { unit: 'days', dayBasis: ouvres ? 'jours-ouvres' : ouvrables ? 'jours-ouvrables' : 'jours-non-precises' };
+}
+function printedCounter(value: RhPayslipObservation<number>, unit: ReturnType<typeof counterUnit>): CounterObservation {
+  return value.status === 'value' && unit ? { status: 'value', code: value.code, value4: value.value, page: value.page, line: value.line, ...unit }
+    : { ...counterObservation('review', unit ? value.code : 'unit-unconfirmed'), page: value.page, line: value.line };
+}
+function dayCounter(value: CounterObservation): RhPayslipObservation<number> {
+  return value.status === 'value' && value.unit === 'days' ? { status: 'value', code: value.code, value: value.value4, page: value.page, line: value.line, dayBasis: value.dayBasis }
+    : { status: 'review', code: value.status === 'value' ? 'unit-unconfirmed' : value.code, value: null, page: value.page, line: value.line };
+}
+function seniorityValue(row: Row): { text: string; explicitDate: boolean; ambiguous?: boolean } | null {
+  const items = [...row.items].sort((a, b) => a.x - b.x);
+  if (items.filter(item => /^(?:date\s+(?:d\s+)?anciennete|anciennete)\b/.test(normalized(item.text))).length > 1) return { text: '', explicitDate: false, ambiguous: true };
+  for (let index = 0; index < items.length; index++) {
+    const text = normalized(items[index].text);
+    const match = /^(date\s+(?:d\s+)?anciennete|anciennete)\s*[:：]?\s*(.*)$/.exec(text);
+    if (!match) continue;
+    let value = match[2];
+    // Dans une même cellule, un autre intitulé marque la fin du champ.
+    value = value.split(/\b(?:date (?:d )?(?:entree|sortie|naissance)|entree|sortie|naissance|matricule|emploi|qualification)\b/, 1)[0].trim();
+    if (!value) {
+      const next = items[index + 1];
+      if (next && next.x >= items[index].x + items[index].width - 1 && next.x - items[index].x - items[index].width <= 180
+        && !/^(?:date|entree|sortie|naissance|matricule|emploi|qualification)\b/.test(normalized(next.text))) {
+        value = normalized(next.text);
+        let last = next;
+        for (let n = index + 2; n < items.length && items[n].x - last.x - last.width <= 12; n++) {
+          if (!/^(?:\d+|ans?|annees?|mois|jours?|et|[,;])$/.test(normalized(items[n].text))) break;
+          value += ` ${normalized(items[n].text)}`; last = items[n];
+        }
+      }
+    }
+    return { text: value, explicitDate: match[1].startsWith('date') };
+  }
+  return null;
+}
+function printedSeniority(text: string, row: Row): SeniorityDurationObservation {
+  const unavailable = (code: RhPayslipCode) => durationObservation('review', code, row);
+  if (correction(text) || /[−–-]\s*\d|\b(?:future?|dans)\b/.test(text)) return unavailable('signed-or-corrected');
+  const parts: { years: number | null; months: number | null; days: number | null } = { years: null, months: null, days: null };
+  const pattern = /\b(\d+)\s*(ans?|annees?|mois|jours?)\b/g;
+  const matches = [...text.matchAll(pattern)];
+  if (!matches.length || text.replace(pattern, '').replace(/\bet\b/g, '').replace(/[\s,:;]/g, '')) return unavailable('value-ambiguous');
+  for (const match of matches) {
+    const key = /^(?:an|annee)/.test(match[2]) ? 'years' : match[2] === 'mois' ? 'months' : 'days';
+    const value = Number(match[1]);
+    if (parts[key] !== null || !Number.isSafeInteger(value) || value > (key === 'years' ? 80 : key === 'months' ? 11 : 31)) return unavailable('value-ambiguous');
+    parts[key] = value;
+  }
+  return { ...durationObservation('value', 'explicit-value', row), ...parts };
 }
 function periodMismatch(rows: Row[], expectedMonth: string): boolean {
   const monthNames = ['janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre'];
@@ -149,12 +223,27 @@ function periodMismatch(rows: Row[], expectedMonth: string): boolean {
 /** Faits imprimés uniquement. Aucune inférence depuis brut, NIR, date d’entrée ou taux. */
 export function parseRhPayslipRows(source: Row[], expectedMonth?: string): RhPayslipExtraction {
   if (expectedMonth !== undefined && !isMonth(expectedMonth)) return empty('review', 'invalid-period');
-  if (!Array.isArray(source) || !source.length || source.length > 20_000 || source.some(row => !Number.isInteger(row.page) || row.page < 1 || row.page > 20 || !Number.isInteger(row.line) || row.line < 1 || row.line > 20_000 || !Array.isArray(row.items) || row.items.some(item => typeof item.text !== 'string' || item.text.length > 5000 || ![item.x, item.y, item.width, item.height ?? 0].every(Number.isFinite) || item.width < 0)) || new Set(source.map(row => `${row.page}:${row.line}`)).size !== source.length) return empty('review', 'unreadable-text');
+  if (!Array.isArray(source) || !source.length || source.length > 20_000 || source.some(row => !row || typeof row !== 'object' || !Number.isInteger(row.page) || row.page < 1 || row.page > 20 || !Number.isInteger(row.line) || row.line < 1 || row.line > 20_000 || !Array.isArray(row.items) || row.items.some(item => !item || typeof item !== 'object' || typeof item.text !== 'string' || item.text.length > 5000 || ![item.x, item.y, item.width, item.height ?? 0].every(Number.isFinite) || item.width < 0)) || new Set(source.map(row => `${row.page}:${row.line}`)).size !== source.length) return empty('review', 'unreadable-text');
   const rows = [...source].sort((a, b) => a.page - b.page || a.line - b.line);
   if (!rows.some(row => plain(row))) return empty('review', 'unreadable-text');
   if (expectedMonth && periodMismatch(rows, expectedMonth)) return empty('review', 'period-mismatch');
   const result = empty();
   const seen = new Set<RhPayslipField>();
+  const seenCounters = new Set<keyof PrintedCounters>();
+  const setCounter = (key: 'cpN1BalanceDays4' | 'cpNBalanceDays4' | 'rttBalanceDays4', value: CounterObservation) => {
+    const rawKey = key === 'cpN1BalanceDays4' ? 'cpN1' : key === 'cpNBalanceDays4' ? 'cpN' : 'rtt';
+    result.counters![rawKey] = seenCounters.has(rawKey) ? counterObservation('review', 'duplicate-field') : value;
+    seenCounters.add(rawKey);
+    set(key, dayCounter(result.counters![rawKey]));
+  };
+  let seenDuration = false;
+  const setDuration = (value: SeniorityDurationObservation) => {
+    const previous = result.seniorityDuration!;
+    const repeatedHeader = seenDuration && previous.status === 'value' && value.status === 'value' && previous.page !== value.page
+      && previous.years === value.years && previous.months === value.months && previous.days === value.days;
+    if (!repeatedHeader) result.seniorityDuration = seenDuration ? durationObservation('review', 'duplicate-field') : value;
+    seenDuration = true;
+  };
   const set = <K extends RhPayslipField>(key: K, value: RhPayslipFields[K]) => {
     result.fields[key] = (seen.has(key) ? observation('review', 'duplicate-field') : value) as RhPayslipFields[K]; seen.add(key);
   };
@@ -170,28 +259,46 @@ export function parseRhPayslipRows(source: Row[], expectedMonth?: string): RhPay
       const columns = payrollColumns(rows, index);
       for (const key of keys) set(key, correction(label) || /\b(?:annualise|annuel|cumul|total|nets?|nettes?|fiscal(?:e|es)?|fiscaux|imposables?|exonerations?|plafonds?|deductions?|retenues?)\b/.test(label) ? observation<number>('review', 'signed-or-corrected', row) : columns ? valueInColumn(row, columns, key === 'overtimeHours4' ? 'quantity' : 'employee', key === 'overtimeHours4' ? 4 : 2) : observation<number>('review', 'column-unrecognized', row));
     }
-    if (/\bdate (?:d )?anciennete\b|^anciennete\s*[:：]/.test(text)) {
-      const dates = plain(row).match(/\b(?:\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4})\b/g) ?? [];
-      const date = dates.length === 1 ? dateValue(dates[0]) : null;
-      set('seniorityDate', correction(text) ? observation('review', 'signed-or-corrected', row) : date ? observation('value', 'explicit-value', row, date) : observation('review', 'date-invalid', row));
+    const seniority = seniorityValue(row);
+    if (seniority) {
+      if (seniority.ambiguous) {
+        set('seniorityDate', observation('review', 'duplicate-field', row));
+        setDuration(durationObservation('review', 'duplicate-field', row));
+        continue;
+      }
+      const dates = seniority.text.match(/\b(?:\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4})\b/g) ?? [];
+      const date = dates.length === 1 && seniority.text === dates[0] ? dateValue(dates[0]) : null;
+      if (date || seniority.explicitDate || dates.length) {
+        set('seniorityDate', correction(seniority.text) ? observation('review', 'signed-or-corrected', row)
+          : date && (!expectedMonth || date.slice(0, 7) <= expectedMonth) ? observation('value', 'explicit-value', row, date) : observation('review', 'date-invalid', row));
+      } else setDuration(printedSeniority(seniority.text, row));
     }
     const counter = counterKind(label);
     if (counter && firstNumber !== undefined) {
-      let counterValue: RhPayslipObservation<number> = observation('review', 'column-unrecognized', row);
+      let counterValue: CounterObservation = counterObservation('review', 'column-unrecognized', row);
+      let hasBalanceHeader = false;
       for (let h = index - 1; h >= 0 && rows[h].page === row.page && index - h <= 5; h--) {
         const headers = headerCells(rows[h]);
         const solde = headers.filter(item => /^(?:solde|solde en jours|solde \(jours\))$/.test(normalized(item.text)));
         const numericColumns = headers.filter(item => /^(?:acquis|pris|solde|solde en jours|solde \(jours\))$/.test(normalized(item.text))).sort((a, b) => a.x - b.x);
         if (!solde.length && !numericColumns.length) continue;
+        hasBalanceHeader = solde.length > 0 && numericColumns.length >= 2;
         if (solde.length !== 1 || numericColumns.length < 2) break;
-        const dayBasis = daysBasis(rows, h, label);
-        if (!dayBasis) { counterValue = observation('review', 'unit-unconfirmed', row); break; }
         const columns: Column[] = numericColumns.map(item => ({ x: item.x + item.width / 2, role: item === solde[0] ? 'employee' : 'other' }));
-        counterValue = correction(text) ? observation('review', 'signed-or-corrected', row) : valueInColumn(row, columns, 'employee', 4);
-        if (counterValue.status === 'value') counterValue = { ...counterValue, dayBasis };
+        const unit = counterUnit(rows, h, label, { left: Math.min(...row.items.filter(item => firstNumber === undefined || item.x < firstNumber).map(item => item.x)), right: Math.max(...numericColumns.map(item => item.x + item.width)) });
+        counterValue = printedCounter(correction(text) ? observation('review', 'signed-or-corrected', row) : valueInColumn(row, columns, 'employee', 4, true), unit);
         break;
       }
-      set(counter, counterValue);
+      if (hasBalanceHeader) setCounter(counter, counterValue);
+      else {
+        // Une table « Restant » ou un simple résumé n'est pas la table Solde.
+        // Sa géométrie non reconnue ne crée pas de doublon avec un solde sourcé.
+        const rawKey = counter === 'cpN1BalanceDays4' ? 'cpN1' : counter === 'cpNBalanceDays4' ? 'cpN' : 'rtt';
+        if (!seenCounters.has(rawKey)) {
+          result.counters![rawKey] = counterValue;
+          result.fields[counter] = dayCounter(counterValue);
+        }
+      }
     }
     // Seconde orientation PayFit : compteurs en colonnes, Acquis/Pris/Solde en lignes.
     if (/^solde(?: en jours(?: ouvres| ouvrables)?| \(jours(?: ouvres| ouvrables)?\))?$/.test(label)) {
@@ -199,13 +306,12 @@ export function parseRhPayslipRows(source: Row[], expectedMonth?: string): RhPay
         const header = headerCells(rows[h]);
         const counters = header.flatMap(item => { const key = counterKind(normalized(item.text)); return key ? [{ key, item }] : []; });
         if (counters.length < 2) continue;
-        const dayBasis = daysBasis(rows, h, label);
+        const unit = counterUnit(rows, h, label, { left: Math.min(...row.items.filter(item => firstNumber === undefined || item.x < firstNumber).map(item => item.x)), right: Math.max(...counters.map(c => c.item.x + c.item.width)) });
         for (const { key, item } of counters) {
           const columns = counters.map<Column>(c => ({ x: c.item.x + c.item.width / 2, role: c.item === item ? 'employee' : 'other' })).sort((a, b) => a.x - b.x);
           const value = counters.filter(c => c.key === key).length !== 1 ? observation<number>('review', 'value-ambiguous', row)
-            : !dayBasis ? observation<number>('review', 'unit-unconfirmed', row)
-              : correction(text) ? observation<number>('review', 'signed-or-corrected', row) : valueInColumn(row, columns, 'employee', 4);
-          set(key, value.status === 'value' ? { ...value, dayBasis: dayBasis! } : value);
+            : correction(text) ? observation<number>('review', 'signed-or-corrected', row) : valueInColumn(row, columns, 'employee', 4, true);
+          setCounter(key, printedCounter(value, unit));
         }
         break;
       }

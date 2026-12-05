@@ -10,13 +10,15 @@ describe("Lecture des compléments de bulletin", () => {
     const deps = dependencies();
     const result = await readRhCollaborator(client, "s", "c", ["2026-02"], deps);
     const original = result.records;
-    const changed = [{ ...original[0], pdfHash: "b".repeat(64), fields: { ...original[0].fields, baseSalaryCents: { status: "value" as const, value: 123456, code: "explicit-value" as const, page: 1, line: 12 } } }];
+    const changed = [{ ...original[0], pdfHash: "b".repeat(64), fields: { ...original[0].fields, baseSalaryCents: { status: "value" as const, value: 123456, code: "explicit-value" as const, page: 1, line: 12 } }, counters: { ...original[0].counters!, cpN: { status: "value" as const, value4: 12345, unit: "unknown" as const, code: "explicit-value" as const, page: 1, line: 20 } }, seniorityDuration: { status: "value" as const, years: 3, months: null, days: null, code: "explicit-value" as const, page: 1, line: 3 } }];
     const first = reconcileRhPayslipEvidence(original, []);
     const second = reconcileRhPayslipEvidence(changed, first.evidence);
     const anotherPeriod = reconcileRhPayslipEvidence([{ ...original[0], month: "2026-03", payslipId: "autre-mois-fictif" }], second.evidence);
     const third = reconcileRhPayslipEvidence(changed, anotherPeriod.evidence);
     expect(second.records[0].fields.baseSalaryCents).toMatchObject({ status: "review", value: null, code: "pdf-content-changed" });
     expect(third.records[0].fields.baseSalaryCents).toEqual(second.records[0].fields.baseSalaryCents);
+    expect(third.records[0].counters?.cpN).toMatchObject({ status: "review", value4: null, code: "pdf-content-changed" });
+    expect(third.records[0].seniorityDuration).toMatchObject({ status: "review", years: null, months: null, days: null });
     expect(third.evidence).toHaveLength(2);
     expect(third.evidence.find(row => row.month === "2026-02")?.pdfHash).toBe(original[0].pdfHash);
     expect(JSON.stringify(third.evidence)).not.toContain("123456");
