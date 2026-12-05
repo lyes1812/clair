@@ -2,6 +2,9 @@ import { exerciseReports } from "@/lib/fec/report";
 import { fecCoverage } from "@/lib/fec/import";
 import type { FecCheck } from "@/lib/fec/controls";
 import { requireWorkspace } from "@/lib/workspace";
+import { iaConfigured } from "@/lib/ia/client";
+import { getDossier } from "./dossier-store";
+import { factsFingerprint, noteFacts } from "./notes";
 import { buildScenarioPlan } from "./cashplan";
 import { loadCashContext } from "./cash-context";
 import type { CrisisQuery } from "./context";
@@ -35,6 +38,12 @@ export async function loadDashboardContext(slug: string, query: CrisisQuery) {
     uncategorized: cash.categorizationStats?.none ?? null, toReview: cash.categorizationStats?.review ?? null,
     plan: plan.kind === "value" ? { startBelowFloor: plan.startBelowFloor, overdraftSaisi: cash.settings.overdraftCents !== null } : null,
   });
-  return { ...cash, scenarios, scenarioPlans, assets, ratio, creditors, alerts, fecChecks, fecReason };
+  // Lot L7b : notes et pièces du dossier ; valeurs citables par les notes (agrégats seulement).
+  const dossier = await getDossier(workspace.id);
+  const facts = noteFacts({ asOf: cash.asOf, position: cash.position, plan, claims: cash.claims, assets, ratio, scenarioPlans, overdraftCents: cash.settings.overdraftCents, creditors });
+  return {
+    ...cash, scenarios, scenarioPlans, assets, ratio, creditors, alerts, fecChecks, fecReason,
+    dossier: dossier.settings, dossierUnreadable: dossier.unreadable, facts, factsFingerprint: factsFingerprint(facts), iaReady: iaConfigured(),
+  };
 }
 export type DashboardContext = Awaited<ReturnType<typeof loadDashboardContext>>;

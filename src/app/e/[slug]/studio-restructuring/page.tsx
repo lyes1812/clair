@@ -9,6 +9,8 @@ import { loadDashboardContext } from "@/lib/restructuring/crisis/dashboard-conte
 import { GENERATED_SOURCES } from "@/lib/restructuring/crisis/cashplan";
 import { addCashFlowAction, addCashMeasureAction, adjustGeneratedLineAction, createCashScenarioAction, deleteCashFlowAction, deleteCashMeasureAction, deleteCashScenarioAction, saveCashStartAction, saveClaimsAction, saveCrisisRanksAction, saveExitAction, toggleCashSourceAction } from "./actions";
 import { addRestructuringHireAction } from "./hire-actions";
+import { deleteNoteAction, draftNoteAction, saveNoteAction, savePiecesAction, saveProcedureAction } from "./dossier-actions";
+import { NOTE_KINDS, PROCEDURES } from "@/lib/restructuring/crisis/notes";
 import { canonicalJson, sha256 } from "@/lib/crypto";
 
 export const dynamic = "force-dynamic";
@@ -23,7 +25,20 @@ export default async function RestructuringPage({ params, searchParams }: {
     const crisis = await loadCrisisContext(slug, query);
     return <CrisisView {...crisis} saveRanks={crisis.canEdit ? saveCrisisRanksAction.bind(null, slug) : undefined} saveClaims={crisis.canEdit && !crisis.claimsUnreadable ? saveClaimsAction.bind(null, slug) : undefined} />;
   }
-  if (query.vue === "dashboard") return <DashboardView {...await loadDashboardContext(slug, query)} />;
+  if (query.vue === "dashboard") {
+    const ctx = await loadDashboardContext(slug, query);
+    const q = Object.fromEntries(Object.entries(query).filter((e): e is [string, string] => typeof e[1] === "string"));
+    const editable = ctx.canEdit && !ctx.dossierUnreadable;
+    const kinds = NOTE_KINDS.map((k) => k.id);
+    const dossierActions = editable ? {
+      procedure: saveProcedureAction.bind(null, slug),
+      draft: Object.fromEntries(kinds.map((k) => [k, draftNoteAction.bind(null, slug, k, q)])),
+      save: Object.fromEntries(kinds.map((k) => [k, saveNoteAction.bind(null, slug, k, q)])),
+      remove: Object.fromEntries(kinds.map((k) => [k, deleteNoteAction.bind(null, slug, k)])),
+      pieces: Object.fromEntries(PROCEDURES.map((x) => [x.id, savePiecesAction.bind(null, slug, x.id)])),
+    } : undefined;
+    return <DashboardView {...ctx} dossierActions={dossierActions} />;
+  }
   if (query.vue === "cash") {
     const cash = await loadCashContext(slug, query);
     const editable = cash.canEdit && !cash.settingsUnreadable;

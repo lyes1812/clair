@@ -10,6 +10,7 @@ import type { FecCheck } from "@/lib/fec/controls";
 import { categoryLabel, type CategorizedFlow } from "@/lib/bank/categories";
 import { claimsSchedule, exigibilityLabel, HORIZON_WEEKS, weekStartOf, type ClaimsView } from "./claims";
 import type { DashboardAlert } from "./dashboard";
+import { NOTE_KINDS, PIECE_STATUS_LABEL, PROCEDURES, pieceRows, renderTagged, type DossierSettings, type Fact } from "./notes";
 
 // Cap 13, lot 3 — classeur Excel du dossier de crise : ce que montrent les deux vues, au centime, sans recalcul.
 // Une valeur absente sort « n.d. » avec sa raison, jamais zéro. Le détail par tiers porte des noms de créanciers :
@@ -28,6 +29,8 @@ export type CrisisExportContext = Pick<CashContext, "workspaceName" | "exercise"
   fecChecks?: FecCheck[] | null; fecReason?: string | null;
   alerts?: DashboardAlert[];
   scenarioPlans?: ScenarioPlan[] | null;
+  /** Lot L7b : notes et pièces du dossier, valeurs des balises. */
+  dossier?: DossierSettings; facts?: Fact[]; factsFingerprint?: string;
 };
 type PositionValue = Extract<CrisisPosition, { kind: "value" }>;
 type ScenarioValue = Extract<ScenarioPlan, { kind: "value" }>;
@@ -327,6 +330,42 @@ function hypothesesSheet(ctx: CrisisExportContext): SheetSpec {
 }
 const formatEur = (cents: number) => `${(cents / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 
+/** Notes du dossier : texte affiché, balises remplacées par les valeurs du dossier. */
+export function notesSheet(ctx: CrisisExportContext): SheetSpec | null {
+  const d = ctx.dossier;
+  const facts = ctx.facts ?? [];
+  if (!d) return null;
+  const kinds = NOTE_KINDS.filter((k) => d.notes[k.id] && (k.id === "synthese" || k.id === d.procedure));
+  if (!kinds.length) return null;
+  const rows: ExportCell[][] = [];
+  for (const k of kinds) {
+    const n = d.notes[k.id]!;
+    const status = `${n.editedAt ? `Rédigée par ${n.model}, modifiée à la main le ${formatDate(n.editedAt.slice(0, 10))}` : `Rédigée par ${n.model} le ${formatDate(n.generatedAt.slice(0, 10))}`}${ctx.factsFingerprint && n.factsFingerprint !== ctx.factsFingerprint ? " ; les chiffres ont changé depuis la rédaction" : ""}`;
+    n.sections.forEach((sec, i) => rows.push([k.label, renderTagged(sec.title, facts), renderTagged(sec.text, facts), i === 0 ? status : ""]));
+  }
+  return {
+    name: "Notes", columns: [text("note", "Note", 36), text("section", "Intertitre", 40), text("text", "Texte", 120), text("status", "Rédaction", 50)], rows,
+    note: "Texte rédigé par l’IA à partir d’agrégats seulement, puis relu. Chaque chiffre est inséré par Clair depuis le dossier, jamais tapé par le modèle.",
+  };
+}
+
+/** Pièces à joindre à la demande pour la procédure visée. */
+export function piecesSheet(ctx: CrisisExportContext): SheetSpec | null {
+  const d = ctx.dossier;
+  if (!d?.procedure) return null;
+  const proc = PROCEDURES.find((p) => p.id === d.procedure)!;
+  const rows = pieceRows(proc.id, d.pieces[proc.id] ?? {}, {
+    plan: ctx.plan.kind === "value", claims: ctx.claims?.kind === "value",
+    planReason: ctx.plan.kind === "nd" ? ctx.plan.reason : null, claimsReason: ctx.claims?.kind === "nd" ? ctx.claims.reason : ctx.claims ? null : "passif par créance non lu",
+  });
+  return {
+    name: "Pièces à joindre",
+    columns: [text("ref", `${proc.article}`, 10), text("piece", "Pièce", 80), text("status", "État", 20), text("detail", "Détail", 80)],
+    rows: rows.map((r): ExportCell[] => [r.ref, r.label, r.status === "produite" ? "Produite par Clair" : r.status === "nd" ? { nd: r.detail } : PIECE_STATUS_LABEL[r.status], r.status === "nd" ? "" : r.detail]),
+    note: `${proc.label} (article ${proc.article} du Code de commerce). Liste validée pour Cap 13 ; formulation à vérifier sur Légifrance avant dépôt.`,
+  };
+}
+
 const DEFINITIONS = [
   { term: "Disponibilités", definition: "Soldes débiteurs des comptes de banque, d’établissements financiers et de caisse (51 hors 519, 53, 54) à la date d’arrêté, à-nouveaux compris. Un compte créditeur est un découvert, classé en dette bancaire." },
   { term: "Dettes comptabilisées", definition: `Soldes créditeurs par nature : ${DEBT_NATURES.map((n) => `${n.label.toLowerCase()} (${n.accounts})`).join(" ; ")}. Échues et non échues confondues : ce n’est pas le passif exigible.` },
@@ -356,6 +395,7 @@ export function crisisWorkbook(ctx: CrisisExportContext): WorkbookSpec | null {
       { label: "Date d’arrêté du FEC", value: ctx.asOf ? formatDate(ctx.asOf) : "n.d." },
       { label: "Départ du plan", value: plan ? `${formatDate(plan.start.date)} (${plan.start.source === "saisi" ? "solde saisi" : plan.start.source === "releve" ? "soldes des relevés bancaires" : "solde du FEC"})` : "n.d." },
       { label: "Scénario", value: sp ? sp.scenario.name : "Plan de base seul" },
+      ...(ctx.dossier ? [{ label: "Procédure visée", value: ctx.dossier.procedure ? PROCEDURES.find((p) => p.id === ctx.dossier!.procedure)!.label : "Non choisie" }] : []),
       { label: "Devise", value: "EUR, centimes conservés" },
     ],
     sheets: [
@@ -368,6 +408,7 @@ export function crisisWorkbook(ctx: CrisisExportContext): WorkbookSpec | null {
       ...(ctx.bankFlows ? [bankFlowsSheet(ctx.bankFlows, ctx.bankFlowsUnreadable ?? false)] : []),
       ...(ctx.alerts || ctx.fecChecks !== undefined ? [controlsSheet(ctx)] : []),
       hypothesesSheet(ctx),
+      ...[notesSheet(ctx), piecesSheet(ctx)].filter((x): x is SheetSpec => x !== null),
     ],
     sources: [
       { label: "FEC appliqué dans Données", detail: ctx.exercise ? `${ctx.exercise.filename} ; exercice du ${formatDate(ctx.exercise.firstDate)} au ${formatDate(ctx.exercise.lastDate)} ; un seul exercice lu.` : "Aucun FEC appliqué : trésorerie et dettes n.d.", syncedAt: null, status: ctx.exercise ? "Lecture appliquée" : "Absent" },

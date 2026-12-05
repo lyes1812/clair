@@ -40,3 +40,9 @@
   .dossier-table thead { display: table-header-group; }
   .dossier-table tr { break-inside: avoid; }
 }
+.dossier-notes h4 { margin: 8px 0 2px; }
+.dossier-notes p { margin: 0 0 6px; }
+.dossier-note-block { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
+.dossier-note-text h4 { margin: 8px 0 2px; }
+.dossier-edit textarea { width: 100%; font-family: inherit; }
+@media print { .dossier-notes { break-before: page; } .dossier-notes h3 { break-after: avoid; } }
