@@ -1,3 +1,4 @@
+import { todayParis } from "@/lib/dates";
 import { ProviderError } from "./http";
 import { createPayFitClient, readPayFit } from "./payfit/client";
 import { createFixtureFetch, fixtureProvidersEnabled, isFixtureKey } from "./payfit/fixture";
@@ -45,7 +46,7 @@ export const PROVIDERS: Record<ProviderId, {
       const me = await pennylaneClientFor(apiKey, companyId).me();
       return { companyId: me.companyId, companyName: me.companyName, scopes: [] };
     },
-    read: (apiKey, companyId, months) => readPennylane(pennylaneClientFor(apiKey, companyId), months),
+    read: (apiKey, companyId, months) => readPennylane(pennylaneClientFor(apiKey, companyId), months, { ledgerToday: todayParis() }),
   },
 };
 

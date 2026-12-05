@@ -40,13 +40,13 @@ afterAll(async () => {
 
 describe("Cap 13 : lecture des écritures de bilan d’un FEC appliqué", () => {
   it("ne lit que les comptes de trésorerie et de dette, jusqu’à la date d’arrêté", async () => {
-    const lines = await readCrisisLines(A, syncId, filename, "2024-10-31");
+    const lines = await readCrisisLines(A, { kind: "fec", syncId: syncId, filename: filename }, "2024-10-31");
     expect([...new Set(lines.map((l) => l.accountId))].sort()).toEqual(["421000", "431000", "512000"]);
     expect(lines.every((l) => l.date <= "2024-10-31")).toBe(true);
-    expect(lines.length).toBeLessThan((await readCrisisLines(A, syncId, filename, "2025-09-30")).length);
+    expect(lines.length).toBeLessThan((await readCrisisLines(A, { kind: "fec", syncId: syncId, filename: filename }, "2025-09-30")).length);
   });
   it("cas de référence au 31/10/2024 : banque créditrice de 13 840,00 €, salaires soldés, cotisations dues = charges du mois", async () => {
-    const position = buildCrisisPosition(await readCrisisLines(A, syncId, filename, "2024-10-31"), "2024-10-31", null);
+    const position = buildCrisisPosition(await readCrisisLines(A, { kind: "fec", syncId: syncId, filename: filename }, "2024-10-31"), "2024-10-31", null);
     if (position.kind !== "value") throw new Error(position.reason);
     const debt = (id: string) => position.natures.find((n) => n.id === id)!.debt.cents;
     const charges = (await ledgerTotals(A, syncId, /^645100/)).find((t) => t.period === "2024-10")!.debitCents!;
@@ -58,10 +58,10 @@ describe("Cap 13 : lecture des écritures de bilan d’un FEC appliqué", () => 
     expect(position.totalDebt.cents).toBe(1_384_000 + charges);
   });
   it("isolation : un autre espace ne lit rien, même avec l’identifiant de lecture", async () => {
-    expect(await readCrisisLines(B, syncId, filename, "2025-09-30")).toEqual([]);
+    expect(await readCrisisLines(B, { kind: "fec", syncId: syncId, filename: filename }, "2025-09-30")).toEqual([]);
   });
   it("un autre nom de fichier ne renvoie rien", async () => {
-    expect(await readCrisisLines(A, syncId, "autre.txt", "2025-09-30")).toEqual([]);
+    expect(await readCrisisLines(A, { kind: "fec", syncId: syncId, filename: "autre.txt" }, "2025-09-30")).toEqual([]);
   });
 });
 
@@ -97,7 +97,7 @@ describe("Cap 13 : plan de trésorerie enregistré par espace", () => {
     expect(await getCashPlan(B)).toEqual(emptyCashPlan());
   });
   it("écritures fournisseurs : aucune dans ce FEC de paie ; lettrage lu à l’import pour les nouveaux dépôts", async () => {
-    expect(await readSupplierLines(A, syncId, filename, "2025-09-30")).toEqual([]);
+    expect(await readSupplierLines(A, { kind: "fec", syncId: syncId, filename: filename }, "2025-09-30")).toEqual([]);
     const [record] = await withWorkspace(A, (tx) => tx.execute(sql`select data from source_record where sync_id = ${syncId} and collection = 'ledger_lines' limit 1`)).then((r) => r.rows as { data: Record<string, unknown> }[]);
     expect(Object.hasOwn(record.data, "lettering")).toBe(true);
     expect(Object.hasOwn(record.data, "pieceDate")).toBe(true);

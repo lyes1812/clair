@@ -136,8 +136,8 @@ export function dashboardAlerts(input: AlertInput): DashboardAlert[] {
   if (input.fecChecks) {
     for (const c of input.fecChecks) {
       if (c.status === "ok" || c.code === "F09") continue;
-      if (c.status === "nd") { out.push({ level: "information", source: `FEC ${c.code}`, text: `${c.label} : contrôle n.d. — ${c.detail}`, target: "fec" }); continue; }
-      out.push({ level: c.severity === "strong" || c.severity === "blocking" ? "fort" : c.severity === "warning" ? "avertissement" : "information", source: `FEC ${c.code}`, text: c.detail, target: "fec" });
+      if (c.status === "nd") { out.push({ level: "information", source: `${c.code.startsWith("P") ? "Pennylane" : "FEC"} ${c.code}`, text: `${c.label} : contrôle n.d. — ${c.detail}`, target: "fec" }); continue; }
+      out.push({ level: c.severity === "strong" || c.severity === "blocking" ? "fort" : c.severity === "warning" ? "avertissement" : "information", source: `${c.code.startsWith("P") ? "Pennylane" : "FEC"} ${c.code}`, text: c.detail, target: "fec" });
     }
   } else if (input.fecReason) out.push({ level: "information", source: "FEC", text: input.fecReason, target: "fec" });
   for (const a of input.bankAccounts) {

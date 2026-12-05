@@ -6,7 +6,7 @@ import { FecError, parseFec, parseFecFilename, type FecLine, type FecParseResult
 // Contrôles F01 à F09 du cahier des charges Cap 13 (section 4). Les contrôles F01 à F05, F07 et F09 ne dépendent que du
 // fichier : ils sont calculés au dépôt et conservés avec l'exercice. F06 (fraîcheur) dépend de la date de référence et
 // F08 (banque) des relevés appliqués : ils sont recalculés à chaque affichage.
-export type FecCheckCode = "F01" | "F02" | "F03" | "F04" | "F05" | "F06" | "F07" | "F08" | "F09";
+export type FecCheckCode = "F01" | "F02" | "F03" | "F04" | "F05" | "F06" | "F07" | "F08" | "F09" | "P01" | "P02";
 /** blocking : le fichier est refusé ; strong : avertissement fort ; warning : avertissement ; info : information. */
 export type FecSeverity = "blocking" | "strong" | "warning" | "info";
 export type FecCheck = {
@@ -30,6 +30,9 @@ export const FEC_CHECK_LABELS: Record<FecCheckCode, string> = {
   F07: "Comptes 401, 421, 431, 44x, 512 et 164 présents",
   F08: "Solde 512 du FEC = solde des relevés bancaires à la même date, à 1 € près",
   F09: "Fournisseurs : solde par compte auxiliaire et part non lettrée",
+  // Lot L9 : contrôles de la lecture Pennylane des comptes de bilan (src/lib/restructuring/crisis/pennylane-source.ts).
+  P01: "Écritures lues = balance générale Pennylane de l’exercice, compte par compte, au centime",
+  P02: "À-nouveaux = soldes de clôture de l’exercice précédent, compte par compte, au centime",
 };
 export const FEC_SEVERITY_LABELS: Record<FecSeverity, string> = { blocking: "Bloquant", strong: "Avertissement fort", warning: "Avertissement", info: "Information" };
 

@@ -18,6 +18,8 @@ import { NOTE_KINDS, PIECE_STATUS_LABEL, PROCEDURES, pieceRows, renderTagged, ty
 
 export type CrisisExportContext = Pick<CashContext, "workspaceName" | "exercise" | "asOf" | "position" | "plan" | "scenarioPlan" | "settings" | "fecStart" | "openItems" | "supplierNet"> & {
   generatedAt: string; generated?: GeneratedPlan;
+  /** Lot L9 : source des écritures (FEC ou lecture Pennylane des comptes de bilan). */
+  ledger?: CashContext["ledger"];
   /** Lot L6 : tableau de bord (mêmes objets que l'écran). */
   scenarios?: { rows: ScenarioRow[]; unavailable: string[] } | null;
   assets?: AvailableAssets; ratio?: CrisisRatio;
@@ -284,7 +286,7 @@ function bankFlowsSheet(flows: CategorizedFlow[], unreadable: boolean): SheetSpe
 function controlsSheet(ctx: CrisisExportContext): SheetSpec {
   const rows: ExportCell[][] = [];
   for (const a of ctx.alerts ?? []) rows.push(["Alerte du tableau de bord", a.source, LEVEL_LABEL[a.level], a.text]);
-  if (ctx.fecChecks) for (const c of ctx.fecChecks) rows.push([`${c.code} · ${c.label}`, "FEC", CHECK_STATUS[c.status], c.detail]);
+  if (ctx.fecChecks) for (const c of ctx.fecChecks) rows.push([`${c.code} · ${c.label}`, c.code.startsWith("P") ? "Pennylane" : "FEC", CHECK_STATUS[c.status], c.detail]);
   else rows.push(["Contrôles F01 à F09", "FEC", "n.d.", ctx.fecReason ?? "Aucun rapport de contrôle."]);
   const claims = ctx.claims;
   if (claims?.kind === "value") {
@@ -370,6 +372,7 @@ const DEFINITIONS = [
   { term: "Disponibilités", definition: "Soldes débiteurs des comptes de banque, d’établissements financiers et de caisse (51 hors 519, 53, 54) à la date d’arrêté, à-nouveaux compris. Un compte créditeur est un découvert, classé en dette bancaire." },
   { term: "Dettes comptabilisées", definition: `Soldes créditeurs par nature : ${DEBT_NATURES.map((n) => `${n.label.toLowerCase()} (${n.accounts})`).join(" ; ")}. Échues et non échues confondues : ce n’est pas le passif exigible.` },
   { term: "Rang", definition: "Classement choisi par l’espace pour chaque nature de dette. Aucun rang n’est supposé ; sans choix, la répartition par rang est n.d." },
+  { term: "Lecture Pennylane des comptes de bilan", definition: "Sans FEC appliqué, Cap 13 lit dans Pennylane (API, lecture seule) les écritures des comptes 16, 17, 4 et 5 de l’exercice en cours. Elle n’est utilisée que si les écritures redonnent la balance générale Pennylane au centime (P01) et si les à-nouveaux égalent les soldes de clôture de l’exercice précédent (P02) ; sinon trésorerie et dettes sont n.d. Le FEC reste la pièce de référence d’un dossier de procédure." },
   { term: "Solde de départ", definition: "Soldes nets des comptes de trésorerie du FEC à la date d’arrêté (découverts compris, hors 519), ou solde bancaire saisi et daté, qui le remplace." },
   { term: "Semaine", definition: `${WEEK_COUNT} semaines calendaires du lundi au dimanche ; la première est celle de la date de départ.` },
   { term: "Rupture", definition: "Première semaine dont le solde de fin passe sous le seuil : le découvert autorisé saisi, ou zéro s’il n’est pas saisi." },
@@ -391,8 +394,9 @@ export function crisisWorkbook(ctx: CrisisExportContext): WorkbookSpec | null {
   return {
     title: "Cap 13 — dossier de crise", workspaceName: ctx.workspaceName, generatedAt: ctx.generatedAt,
     filters: [
-      { label: "Exercice FEC lu", value: ctx.exercise ? `${formatDate(ctx.exercise.firstDate)} → ${formatDate(ctx.exercise.lastDate)}` : "Aucun FEC appliqué" },
-      { label: "Date d’arrêté du FEC", value: ctx.asOf ? formatDate(ctx.asOf) : "n.d." },
+      { label: "Source comptable", value: ctx.ledger?.kind === "pennylane" ? `${ctx.ledger.label} (pas un FEC)` : "FEC appliqué dans Données" },
+      { label: "Exercice lu", value: ctx.exercise ? `${formatDate(ctx.exercise.firstDate)} → ${formatDate(ctx.exercise.lastDate)}` : "Aucune écriture comptable lue" },
+      { label: "Date d’arrêté des comptes", value: ctx.asOf ? formatDate(ctx.asOf) : "n.d." },
       { label: "Départ du plan", value: plan ? `${formatDate(plan.start.date)} (${plan.start.source === "saisi" ? "solde saisi" : plan.start.source === "releve" ? "soldes des relevés bancaires" : "solde du FEC"})` : "n.d." },
       { label: "Scénario", value: sp ? sp.scenario.name : "Plan de base seul" },
       ...(ctx.dossier ? [{ label: "Procédure visée", value: ctx.dossier.procedure ? PROCEDURES.find((p) => p.id === ctx.dossier!.procedure)!.label : "Non choisie" }] : []),
@@ -411,7 +415,9 @@ export function crisisWorkbook(ctx: CrisisExportContext): WorkbookSpec | null {
       ...[notesSheet(ctx), piecesSheet(ctx)].filter((x): x is SheetSpec => x !== null),
     ],
     sources: [
-      { label: "FEC appliqué dans Données", detail: ctx.exercise ? `${ctx.exercise.filename} ; exercice du ${formatDate(ctx.exercise.firstDate)} au ${formatDate(ctx.exercise.lastDate)} ; un seul exercice lu.` : "Aucun FEC appliqué : trésorerie et dettes n.d.", syncedAt: null, status: ctx.exercise ? "Lecture appliquée" : "Absent" },
+      ctx.ledger?.kind === "pennylane"
+        ? { label: "Pennylane (API), comptes de bilan", detail: ctx.exercise ? `${ctx.ledger.label} ; exercice du ${formatDate(ctx.exercise.firstDate)}, écritures jusqu’au ${formatDate(ctx.exercise.lastDate)} ; contrôles P01 et P02 dans l’onglet Contrôles. Source de pilotage : le dossier de procédure s’appuie sur le FEC.` : "Lecture Pennylane non exploitable : trésorerie et dettes n.d.", syncedAt: null, status: ctx.exercise ? "Lecture appliquée" : "n.d." }
+        : { label: "FEC appliqué dans Données", detail: ctx.exercise ? `${ctx.exercise.filename} ; exercice du ${formatDate(ctx.exercise.firstDate)} au ${formatDate(ctx.exercise.lastDate)} ; un seul exercice lu.` : "Aucun FEC appliqué : trésorerie et dettes n.d.", syncedAt: null, status: ctx.exercise ? "Lecture appliquée" : "Absent" },
       { label: "Plan de trésorerie saisi dans Clair", detail: `${ctx.settings.flows.length} ligne(s) de flux, ${GENERATED_SOURCES.filter((g) => ctx.settings.generated.sources[g.id]).length} source(s) de lignes calculées, ${ctx.settings.scenarios.length} scénario(s), révision ${ctx.settings.revision}. ${ctx.settings.start ? "Solde de départ saisi." : plan?.start.source === "releve" ? "Solde de départ lu dans les relevés bancaires." : "Solde de départ lu dans le FEC."}`, syncedAt: null, status: plan ? "Calculé à la demande" : "Non calculable" },
     ],
     definitions: DEFINITIONS,

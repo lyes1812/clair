@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), display: vi.fn(), coverage: vi.fn(), lines: vi.fn(), setting: vi.fn(), set: vi.fn(), revalidate: vi.fn(), plan: vi.fn(), update: vi.fn(), suppliers: vi.fn(), bank: vi.fn(), aged: vi.fn() }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), display: vi.fn(), coverage: vi.fn(), lines: vi.fn(), setting: vi.fn(), set: vi.fn(), revalidate: vi.fn(), plan: vi.fn(), update: vi.fn(), suppliers: vi.fn(), bank: vi.fn(), aged: vi.fn(), pennylane: vi.fn() }));
 const { CashPlanError } = vi.hoisted(() => ({ CashPlanError: class CashPlanError extends Error {} }));
 vi.mock("@/lib/workspace", () => ({ requireWorkspace: mocks.auth, workspaceDisplayName: mocks.display }));
 vi.mock("@/lib/fec/import", () => ({ fecCoverage: mocks.coverage }));
 vi.mock("@/lib/restructuring/crisis/store", () => ({ readCrisisLines: mocks.lines, getCashPlan: mocks.plan, updateCashPlan: mocks.update, readSupplierLines: mocks.suppliers, CashPlanError }));
+vi.mock("@/lib/restructuring/crisis/pennylane-source", () => ({ readPennylaneLedger: mocks.pennylane }));
 vi.mock("@/lib/bank/store", () => ({ readBankLedger: mocks.bank }));
 vi.mock("@/lib/aged/store", () => ({ readAgedBalance: mocks.aged }));
 vi.mock("@/lib/bank/categorization-context", () => ({ loadCategorization: async () => ({ flows: [], settings: null, unreadable: false, iaReady: false, stats: null }) }));
@@ -32,6 +33,7 @@ beforeEach(() => {
   mocks.suppliers.mockResolvedValue([]);
   mocks.bank.mockResolvedValue([]);
   mocks.aged.mockResolvedValue(null);
+  mocks.pennylane.mockResolvedValue(null);
   mocks.update.mockImplementation(async (_ws: string, _actor: string, change: (c: CashPlanSettings) => CashPlanSettings) => change(emptyCashPlan()));
 });
 
@@ -49,7 +51,7 @@ describe("Cap 13 : accès d’abord, un seul exercice FEC appliqué lu", () => {
   });
   it("par défaut : l’exercice le plus récent, arrêté à sa dernière écriture, dans l’espace vérifié", async () => {
     const ctx = await loadCrisisContext("fictif", {});
-    expect(mocks.lines).toHaveBeenCalledWith("espace-fictif", NEW.syncId, NEW.filename, "2026-09-30");
+    expect(mocks.lines).toHaveBeenCalledWith("espace-fictif", { kind: "fec", syncId: NEW.syncId, filename: NEW.filename }, "2026-09-30");
     expect(ctx.exercise?.filename).toBe(NEW.filename); expect(ctx.asOf).toBe("2026-09-30");
     expect(ctx.position.kind === "value" && ctx.position.cash.available.cents).toBe(1_000);
     expect(mocks.setting).toHaveBeenCalledWith("espace-fictif", CRISIS_RANKS_KEY, expect.any(Function));
@@ -57,12 +59,12 @@ describe("Cap 13 : accès d’abord, un seul exercice FEC appliqué lu", () => {
   });
   it("exercice et date choisis sont respectés s’ils sont cohérents", async () => {
     const ctx = await loadCrisisContext("fictif", { exercice: OLD.filename, date: "2025-06-30" });
-    expect(mocks.lines).toHaveBeenCalledWith("espace-fictif", OLD.syncId, OLD.filename, "2025-06-30");
+    expect(mocks.lines).toHaveBeenCalledWith("espace-fictif", { kind: "fec", syncId: OLD.syncId, filename: OLD.filename }, "2025-06-30");
     expect(ctx.notices).toEqual([]);
   });
   it("un exercice inconnu ou une date hors exercice ne sont jamais lus tels quels", async () => {
     const ctx = await loadCrisisContext("fictif", { exercice: "../autre-espace.txt", date: "2027-01-01" });
-    expect(mocks.lines).toHaveBeenCalledWith("espace-fictif", NEW.syncId, NEW.filename, "2026-09-30");
+    expect(mocks.lines).toHaveBeenCalledWith("espace-fictif", { kind: "fec", syncId: NEW.syncId, filename: NEW.filename }, "2026-09-30");
     expect(ctx.notices).toHaveLength(2);
   });
   it("des rangs stockés illisibles ne sont pas appliqués", async () => {
@@ -101,7 +103,7 @@ describe("Cap 13 : trésorerie à 13 semaines, solde de départ et accès", () =
     const ctx = await loadCashContext("fictif", {});
     expect(mocks.plan).toHaveBeenCalledWith("espace-fictif");
     expect(ctx.plan.kind === "value" && ctx.plan.start).toEqual({ date: "2026-09-30", cents: 1_000, source: "fec" });
-    expect(mocks.suppliers).toHaveBeenCalledWith("espace-fictif", NEW.syncId, NEW.filename, "2026-09-30");
+    expect(mocks.suppliers).toHaveBeenCalledWith("espace-fictif", { kind: "fec", syncId: NEW.syncId, filename: NEW.filename }, "2026-09-30");
   });
   it("un solde saisi remplace celui du FEC, qui reste affiché pour mémoire", async () => {
     mocks.plan.mockResolvedValue({ ...emptyCashPlan(), start: { date: "2026-10-05", cents: -250 } });

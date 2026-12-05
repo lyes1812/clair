@@ -52,8 +52,8 @@ function Filters({ p }: { p: Props }) {
   if (!p.exercise) return null;
   return <form method="get" className="filters bar restructuring-filters" data-testid="dashboard-filters" aria-label="Exercice et date d’arrêté du FEC">
     <input type="hidden" name="vue" value="dashboard" />
-    <div className="field-row"><label htmlFor="dash-exercise">Exercice (FEC appliqué)</label><select id="dash-exercise" name="exercice" className="select" defaultValue={p.exercise.filename}>{p.exercises.map((e) => <option key={e.filename} value={e.filename}>{formatDate(e.firstDate)} → {formatDate(e.lastDate)} · {e.filename}</option>)}</select></div>
-    <div className="field-row"><label htmlFor="dash-date">Date d’arrêté du FEC</label><input id="dash-date" name="date" type="date" className="input" min={p.exercise.firstDate} max={p.exercise.lastDate} defaultValue={p.asOf ?? p.exercise.lastDate} /></div>
+    <div className="field-row"><label htmlFor="dash-exercise">Exercice lu (FEC ou Pennylane)</label><select id="dash-exercise" name="exercice" className="select" defaultValue={p.exercise.filename}>{p.exercises.map((e) => <option key={e.filename} value={e.filename}>{formatDate(e.firstDate)} → {formatDate(e.lastDate)} · {e.filename}</option>)}</select></div>
+    <div className="field-row"><label htmlFor="dash-date">Date d’arrêté</label><input id="dash-date" name="date" type="date" className="input" min={p.exercise.firstDate} max={p.exercise.lastDate} defaultValue={p.asOf ?? p.exercise.lastDate} /></div>
     <button type="submit" className="btn primary">Afficher</button>
   </form>;
 }
