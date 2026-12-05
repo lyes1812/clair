@@ -4,7 +4,8 @@ import { GlossaryLink } from "@/components/GlossaryLink";
 import { DONNEES_TERMS } from "@/lib/glossary/donnees";
 import { dateTimeFmt, PROVIDER_LABELS } from "@/lib/connectors/labels";
 import { isProviderId } from "@/lib/connectors/providers";
-import { getConnection, listSyncs, SYNC_STATUS_LABELS, type SyncStatus } from "@/lib/connectors/sync";
+import { getConnection, listSyncs, sampleRecords, SYNC_STATUS_LABELS, type SyncStatus } from "@/lib/connectors/sync";
+import { isMonth } from "@/lib/connectors/months";
 import { hasAtLeast } from "@/lib/roles";
 import { requireWorkspace } from "@/lib/workspace";
 import { disconnectSource } from "../actions";
@@ -17,6 +18,11 @@ import { formatMonth } from '@/lib/dates';
 import { rcPayslipIssueLabel } from '@/lib/payroll/rc-payslip-issues';
 import { loadStoredPayfitInsights, payfitInsightsAvailability, type PayfitInsightsDocument } from "@/lib/rh/payfit-insights-store";
 import { InsightSyncForm } from "../payfit/InsightSyncForm";
+import { loadRhPayslipScan } from "@/lib/payroll/rh-payslips-store";
+import type { RhPayslipScan } from "@/lib/payroll/rh-payslips";
+import { RhPayslipSyncForm } from "../payfit/RhPayslipSyncForm";
+import { RH_PAYSLIP_ISSUE_LABELS } from "@/lib/payroll/rh-payslip-issues";
+import type { RhPayslipCode } from "@/lib/payroll/rh-payslip-parser";
 
 export const dynamic = "force-dynamic";
 
@@ -50,6 +56,32 @@ export default async function SourcePage({ params }: { params: Promise<{ slug: s
   }
   const currentMonth = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit' }).format(new Date());
   const activeMonths = (syncs.find(s => s.status === 'applied')?.scope as { months?: string[] } | undefined)?.months ?? [];
+  const activePayfitSource = source === "payfit" ? syncs.find(s => s.status === "applied") : null;
+  let rhPayslips: RhPayslipScan | null = null;
+  let rhPayslipError: string | null = null;
+  let lastClosedSourceMonth: string | undefined;
+  if (source === "payfit" && conn) {
+    try { rhPayslips = await loadRhPayslipScan(workspace.id); }
+    catch { rhPayslipError = "Les compléments des bulletins sont indisponibles ou illisibles. Les données conservées n’ont pas été remplacées."; }
+    if (activePayfitSource) {
+      try {
+        const statuses = await sampleRecords(workspace.id, activePayfitSource.id, "payroll_status", 120);
+        lastClosedSourceMonth = statuses.filter(row => isMonth(row.period) && row.period <= currentMonth && (row.data as { status?: unknown })?.status === "completed").map(row => row.period!).sort().at(-1);
+      } catch { /* La lecture lancée contrôlera elle-même la clôture auprès de PayFit. */ }
+    }
+  }
+  const rhPayslipDefaultTo = lastClosedSourceMonth ?? activeMonths.filter(month => isMonth(month) && month < currentMonth).sort().at(-1) ?? monthsAgo(1);
+  const earliest = new Date(`${rhPayslipDefaultTo}-01T00:00:00Z`);
+  earliest.setUTCMonth(earliest.getUTCMonth() - 23);
+  const requestedFrom = ["2025-01", earliest.toISOString().slice(0, 7)].sort().at(-1)!;
+  const rhPayslipDefaultFrom = requestedFrom <= rhPayslipDefaultTo ? requestedFrom : rhPayslipDefaultTo;
+  const rhPayslipCoverage = ([
+    ["baseSalaryCents", "Salaire de base affiché"], ["overtimeHours4", "Heures supplémentaires · volume"], ["overtimeGrossCents", "Heures supplémentaires · brut"], ["iccpGrossCents", "ICCP · brut"],
+    ["cpNBalanceDays4", "Solde CP N · jours"], ["cpN1BalanceDays4", "Solde CP N−1 · jours"], ["rttBalanceDays4", "Solde RTT · jours"], ["seniorityDate", "Date d’ancienneté explicite"],
+  ] as const).map(([field, label]) => ({ label, available: rhPayslips?.records.filter(row => row.fields[field].status === "value").length ?? 0, review: rhPayslips?.records.filter(row => row.fields[field].status === "review").length ?? 0 }));
+  const rhPayslipHasValues = rhPayslipCoverage.some(row => row.available > 0);
+  const rhPayslipReasons = new Map<RhPayslipCode, number>();
+  for (const row of rhPayslips?.records ?? []) for (const field of Object.values(row.fields)) if (field.status === "review") rhPayslipReasons.set(field.code, (rhPayslipReasons.get(field.code) ?? 0) + 1);
   const rcIssues = new Map<string, number>();
   for (const issue of rc?.issues ?? []) rcIssues.set(issue.code, (rcIssues.get(issue.code) ?? 0) + issue.count);
   for (const row of rc?.records ?? []) if (row.status === 'review') rcIssues.set(row.code, (rcIssues.get(row.code) ?? 0) + 1);
@@ -111,6 +143,30 @@ export default async function SourcePage({ params }: { params: Promise<{ slug: s
         {canSync && workspace.company && insightDocument && applied && <InsightSyncForm key={`${workspace.company.id}-${insightDocument.revision}`} slug={slug} companyId={workspace.company.id} revision={insightDocument.revision} />}
         {!applied && <p className="desc">Applique une première lecture PayFit avant de compléter les données RH.</p>}
         <details className="ms-read-details"><summary>Vigilance et provenance · ?</summary><p className="desc">Cette lecture consulte uniquement les collaborateurs et contrats de la société sélectionnée. Elle conserve les champs RH documentés que PayFit fournit ; un champ absent ou invalide reste non disponible. La photographie est datée et ne constitue pas un historique mensuel. Elle ne remplace ni le journal de paie, ni les scans de bulletins RC, ni les compléments saisis.</p></details>
+      </section>}
+
+      {source === "payfit" && conn && <section className="panel" id="complements-bulletins" data-testid="rh-payslip-source">
+        <h2>Compléments des bulletins</h2>
+        <p className="desc">Salaire de base affiché, heures supplémentaires, ICCP, soldes CP/RTT et date d’ancienneté, lorsque ces données sont explicitement présentes sur les bulletins.</p>
+        {rhPayslipError && <p className="notice" role="alert">{rhPayslipError}</p>}
+        {rhPayslips ? <>
+          <dl className="facts dn-facts" data-testid="rh-payslip-progress">
+            <div><dt>Statut</dt><dd>{rhPayslips.status === "running" ? "Lecture en cours" : rhPayslips.status === "failed" ? "Lecture interrompue" : !rhPayslipHasValues ? "Aucune donnée complémentaire reconnue" : rhPayslips.status === "partial" ? "Vigilance · lecture partielle" : "Lecture terminée · voir la couverture"}</dd></div>
+            <div><dt>Référence de paie</dt><dd>{rhPayslips.payrollSyncId === activePayfitSource?.id && rhPayslips.companyId === conn.externalCompanyId ? "Liée à la lecture active" : "À actualiser : la lecture de paie ou la connexion a changé"}</dd></div>
+            <div><dt>Période demandée</dt><dd>{formatMonth(rhPayslips.from)} → {formatMonth(rhPayslips.to)}</dd></div>
+            <div><dt>Dernière paie clôturée contrôlée</dt><dd>{rhPayslips.closedMonths.length ? formatMonth([...rhPayslips.closedMonths].sort().at(-1)!) : "n.d."}</dd></div>
+            <div><dt>Progression</dt><dd>{rhPayslips.completedCollaborators} / {rhPayslips.totalCollaborators} collaborateurs · {rhPayslips.checkedPayslips} bulletins contrôlés</dd></div>
+            <div><dt>Dernier traitement</dt><dd>{dateTimeFmt.format(new Date(rhPayslips.finishedAt ?? rhPayslips.startedAt))}</dd></div>
+            <div><dt>Suite</dt><dd><a href={`/e/${slug}/studio-rh/masse-salariale/croisee?chapitre=fixe-variable&annee=${rhPayslips.to.slice(0, 4)}&de=01&a=${rhPayslips.to.slice(5)}${workspace.company ? `&societe=${encodeURIComponent(workspace.company.id)}` : ""}`}>Voir les données dans Masse salariale croisée →</a></dd></div>
+          </dl>
+          {canSync && <details className="ms-read-details" data-testid="rh-payslip-coverage"><summary>Disponibilité par champ</summary><ul>{rhPayslipCoverage.map(row => <li key={row.label}>{row.label} : {row.available} / {rhPayslips.records.length} bulletin(s) renseigné(s){row.review ? ` · ${row.review} à vérifier` : ""}</li>)}</ul></details>}
+        </> : !rhPayslipError && <p className="desc">Aucune lecture complémentaire des bulletins enregistrée.</p>}
+        {rhPayslips?.status === "running" && <AutoRefresh everyMs={5000} />}
+        {canSync && rhPayslipReasons.size > 0 && <details className="ms-read-details" data-testid="rh-payslip-reasons"><summary>Champs à vérifier · ?</summary><ul>{[...rhPayslipReasons].map(([code, count]) => <li key={code} data-rh-payslip-code={code}>{RH_PAYSLIP_ISSUE_LABELS[code]} · {count} champ(s)</li>)}</ul></details>}
+        {rhPayslips?.status === "failed" && <p className="notice">Le traitement n’a pas abouti. Vérifie la connexion PayFit puis relance la lecture des compléments.</p>}
+        {canSync && workspace.company && activePayfitSource && !rhPayslipError && <RhPayslipSyncForm key={`${workspace.company.id}-${rhPayslips?.id ?? "none"}`} slug={slug} companyId={workspace.company.id} from={rhPayslips?.from ?? rhPayslipDefaultFrom} to={rhPayslips?.to ?? rhPayslipDefaultTo} maxMonth={currentMonth} running={rhPayslips?.status === "running"} />}
+        {!activePayfitSource && <p className="desc">Applique une première lecture PayFit avant de lire les compléments des bulletins.</p>}
+        <details className="ms-read-details" data-testid="rh-payslip-vigilance"><summary>Vigilance et provenance · ?</summary><p className="desc">Seuls les mois confirmés clôturés par PayFit sont traités. Une valeur ambiguë ou absente reste « n.d. ». Un salaire de base affiché n’est pas assimilé à un fixe contractuel ; les soldes de jours restent des stocks au mois du bulletin. Aucun motif de sortie, genre ou date de naissance n’est déduit. Les PDF et leur texte ne sont pas conservés ; la paie, les lectures RC et les compléments saisis restent inchangés.</p>{rhPayslips && (rhPayslips.issues.length > 0 || rhPayslips.unavailableMonths.length > 0) && <p className="desc">La couverture est incomplète : certaines lectures ou périodes n’ont pas pu être confirmées. Les tableaux distinguent les valeurs lues et celles restant non disponibles.</p>}</details>
       </section>}
 
       {source === 'payfit' && conn && <section className="panel" id="indemnites-rc" data-testid="rc-payslip-source">

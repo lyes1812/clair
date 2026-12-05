@@ -12,9 +12,14 @@ export function fixturePayslipPdf(month: string, grossCents: number | null, cont
   const text = (label: string, x: number, y: number) => `BT /F1 9 Tf 1 0 0 1 ${x} ${y} Tm (${label}) Tj ET\n`;
   let content = text(`BULLETIN FICTIF - ${month}`, 20, 750)
     + text("Libelle", 20, 700) + text("Base", 280, 700) + text("Taux", 350, 700) + text("Gains", 420, 700) + text("Charges patronales", 520, 700)
-    + text("Salaire fictif", 20, 680) + text(grossCents === null ? "n.d." : decimal(grossCents), 420, 680)
+    + text("Salaire de base", 20, 680) + text(grossCents === null ? "n.d." : decimal(grossCents), 420, 680)
     + text(contributionCents === null ? "n.d." : decimal(contributionCents), 520, 680);
   if (rcCents !== null) content += text("Indemnite de rupture conventionnelle", 20, 660) + text(decimal(rcCents), 420, 660);
+  content += text("Compteurs en jours ouvres", 20, 520)
+    + text("Acquis", 280, 500) + text("Pris", 350, 500) + text("Solde", 420, 500)
+    + text("Conges payes N", 20, 480) + text("15,00", 280, 480) + text("5,00", 350, 480) + text("10,00", 420, 480)
+    + text("Conges payes N-1", 20, 460) + text("20,00", 280, 460) + text("15,00", 350, 460) + text("5,00", 420, 460)
+    + text("RTT", 20, 440) + text("8,00", 280, 440) + text("3,00", 350, 440) + text("5,00", 420, 440);
   const objects = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 650 800] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>", `<< /Length ${content.length} >>\nstream\n${content}endstream`];
   let pdf = "%PDF-1.4\n";
   const offsets = [0];

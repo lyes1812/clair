@@ -245,7 +245,7 @@ export function parseRcPayslipRows(source: RcPayslipTextRow[]): RcPayslipExtract
 }
 
 /** Pipeline privé commun : les lignes intégrales ne sont jamais exportées hors de ce module. */
-async function withRcPayslipRows<T>(bytes: Uint8Array, consume: (rows: RcPayslipTextRow[]) => T, unavailable: (code: string) => T): Promise<T> {
+export async function withRcPayslipRows<T>(bytes: Uint8Array, consume: (rows: RcPayslipTextRow[]) => T, unavailable: (code: string) => T): Promise<T> {
   if (!(bytes instanceof Uint8Array) || !bytes.byteLength || bytes.byteLength > MAX_BYTES || new TextDecoder().decode(bytes.subarray(0, 5)) !== "%PDF-") return unavailable("invalid-pdf");
   let task: { destroy: () => Promise<void> } | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;

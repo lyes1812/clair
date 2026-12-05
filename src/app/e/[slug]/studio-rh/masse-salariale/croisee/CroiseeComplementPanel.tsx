@@ -40,8 +40,8 @@ function DeclaredEntry({ entry, ctx, reason }: { entry: ComplementEntry; ctx: Cr
 export default async function CroiseeComplementPanel({ ctx }: { ctx: CroiseeContext }) {
   const model = await loadCroiseeComplements(ctx);
   const definitions = COMPLEMENT_DEFINITIONS.filter(d => d.chapter === ctx.chapter.id);
-  const metricByTable: Record<string, string> = { "payfit-sexe": "effectifs-sexe", "payfit-statut-conventionnel": "effectifs-csp", "payfit-essai": "effectifs-essai", "payfit-motifs-sortie": "effectifs-motifs" };
-  const automaticMetrics = new Set(model.tables.filter(table => table.status === "Observé à la lecture").flatMap(table => metricByTable[table.id] ? [metricByTable[table.id]] : []));
+  const metricByTable: Record<string, string> = { "payfit-sexe": "effectifs-sexe", "payfit-statut-conventionnel": "effectifs-csp", "payfit-essai": "effectifs-essai", "payfit-motifs-sortie": "effectifs-motifs", "payslip-cpNBalanceDays4": "absences-soldes", "payslip-cpN1BalanceDays4": "absences-soldes", "payslip-rttBalanceDays4": "absences-soldes", "payslip-overtime-hours": "fixe-variable-heures-sup", "payslip-overtime-gross": "fixe-variable-heures-sup", "payslip-iccp": "fixe-variable-iccp" };
+  const automaticMetrics = new Set(model.tables.filter(table => table.status === "Observé à la lecture" || table.status === "Lu dans les bulletins").flatMap(table => metricByTable[table.id] ? [metricByTable[table.id]] : []));
   const optionalDefinitions = definitions.filter(definition => automaticMetrics.has(definition.id) && !model.entries.some(entry => entry.metric === definition.id));
   const declaredDefinitions = definitions.filter(definition => !optionalDefinitions.includes(definition));
   const company = ctx.workspace.company?.id;
@@ -57,6 +57,7 @@ export default async function CroiseeComplementPanel({ ctx }: { ctx: CroiseeCont
     {["effectifs", "budget", "effets"].includes(ctx.chapter.id) && <p className="cx-complement-links"><a href={hypothesisHref}>Ouvrir les hypothèses du scénario</a>{ctx.chapter.id === "effectifs" && <a href={companyAddress(`/e/${ctx.slug}/studio-rh/kpi?vue=pyramide`, company)}>Compléter les dates dans Pyramide</a>}</p>}
     {["synthese", "fixe-variable", "effets"].includes(ctx.chapter.id) && <p className="cx-complement-links"><a href={companyAddress(`/e/${ctx.slug}/studio-rh/masse-salariale#actual-non-recurring`, company)}>Gérer les éléments non récurrents réels</a></p>}
     {ctx.chapter.id === "absences" && <p className="cx-complement-links"><a href={ctx.href({ chapitre: "paie-compta" })}>Consulter les provisions en Paie &amp; comptabilité</a></p>}
+    {["absences", "fixe-variable"].includes(ctx.chapter.id) && <p className="cx-complement-links"><a href={companyAddress(`/e/${ctx.slug}/donnees/payfit`, company)}>Lire les données complémentaires des bulletins PayFit</a></p>}
     {definitions.length > 0 && <>
       {declaredDefinitions.length > 0 && <p className="tile-foot">Les données ci-dessous sont déclarées et sourcées. Elles restent distinctes des calculs de Clair et ne sont ajoutées ni à la masse salariale ni au scénario.</p>}
       <div className="cx-complement-declarations">{declaredDefinitions.map(d => {
