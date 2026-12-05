@@ -16,7 +16,7 @@ export function fixturePayslipPdf(month: string, grossCents: number | null, cont
     + text("Salaire de base", 20, 680) + text(grossCents === null ? "n.d." : decimal(grossCents), 420, 680)
     + text(contributionCents === null ? "n.d." : decimal(contributionCents), 520, 680);
   if (rcCents !== null) content += text("Indemnite de rupture conventionnelle", 20, 660) + text(decimal(rcCents), 420, 660);
-  content += text("Compteurs en jours ouvres", 20, 520)
+  content += text("Compteurs", 20, 520)
     + text("Acquis", 280, 500) + text("Pris", 350, 500) + text("Solde", 420, 500)
     + text("Conges payes N", 20, 480) + text("15,00", 280, 480) + text("5,00", 350, 480) + text("10,00", 420, 480)
     + text("Conges payes N-1", 20, 460) + text("20,00", 280, 460) + text("15,00", 350, 460) + text("5,00", 420, 460)

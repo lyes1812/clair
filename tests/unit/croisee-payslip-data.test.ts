@@ -3,9 +3,11 @@ import { complementSheets } from "@/lib/croisee/complements-model";
 import type { RhPayslipField, RhPayslipScan } from "@/lib/payroll/rh-payslips";
 import type { CounterObservation, PrintedCounters, SeniorityDurationObservation } from "@/lib/payroll/rh-payslip-supplements";
 import type { CroiseeContext } from "@/app/e/[slug]/studio-rh/masse-salariale/croisee/context";
-const m = vi.hoisted(() => ({ scan: vi.fn(), active: vi.fn() }));
+import { emptyCounterUnits, type CounterUnitRule, type CounterUnitsDocument } from "@/lib/payroll/counter-unit-settings";
+const m = vi.hoisted(() => ({ scan: vi.fn(), active: vi.fn(), units: vi.fn() }));
 vi.mock("@/lib/payroll/rh-payslips-store", () => ({ loadRhPayslipScan: (...args: unknown[]) => m.scan(...args) }));
 vi.mock("@/lib/connectors/sync", () => ({ activeSync: (...args: unknown[]) => m.active(...args) }));
+vi.mock("@/lib/payroll/counter-unit-settings-store", () => ({ loadCounterUnits: (...args: unknown[]) => m.units(...args) }));
 import { buildCroiseePayslipTables, loadCroiseePayslipTables } from "@/app/e/[slug]/studio-rh/masse-salariale/croisee/CroiseePayslip-data";
 
 const SYNC = "10000000-0000-4000-8000-000000000001";
@@ -39,7 +41,7 @@ describe("Croisée : nombres des compteurs et durées tels qu’imprimés", () =
     expect(table.rows).toHaveLength(2);
     expect(table.rows).toContainEqual(["2026-10", 35_000, "Unité non précisée", 1]);
     expect(table.rows).toContainEqual(["2026-10", 35_000, "Jours ouvrés", 1]);
-    expect(buildCroiseePayslipTables({ ...x, chapter: "absences" }).find(table => table.id === "payslip-cpNBalanceDays4")!.rows).toContainEqual(["2026-10", "Jours ouvrés", 35_000, 1, 1, 1]);
+    expect(buildCroiseePayslipTables({ ...x, chapter: "absences" }).find(table => table.id === "payslip-cpNBalanceDays4")!.rows).toContainEqual(["2026-10", "Jours ouvrés", 35_000, 2, 2, 1]);
   });
   it("affiche les seules composantes d’ancienneté imprimées et ne calcule ni moyenne ni date", () => {
     const x = printedInput(); x.scan.records[1].seniorityDuration = printedDuration(2, 0, 3);
@@ -85,7 +87,7 @@ const scan = (): RhPayslipScan => ({ version: 1, id: "10000000-0000-4000-8000-00
 const input = (): Parameters<typeof buildCroiseePayslipTables>[0] => ({ scan: scan(), chapter: "fixe-variable", months: ["2026-10"], canEdit: true, threshold: 5 });
 const source = () => ({ id: SYNC, summary: { company: { id: "fictif-a" } } });
 const context = (patch: Record<string, unknown> = {}) => ({ chapter: { id: "fixe-variable" }, workspace: { id: "fictif" }, service: { value: undefined }, settings: { confidentialite: { kind: "set", value: 5 } }, canEdit: true, period: { months: ["2026-10"] }, load: { payroll: async () => ({ source: "payfit", read: { syncId: SYNC } }) }, ...patch }) as unknown as CroiseeContext;
-beforeEach(() => { vi.clearAllMocks(); m.scan.mockResolvedValue(scan()); m.active.mockResolvedValue(source()); });
+beforeEach(() => { vi.clearAllMocks(); m.scan.mockResolvedValue(scan()); m.active.mockResolvedValue(source()); m.units.mockResolvedValue(emptyCounterUnits()); });
 
 describe("Croisée : sommes explicites des bulletins et couverture", () => {
   it("reproduit une référence calculée à la main sans qualifier le salaire affiché de fixe contractuel", () => {
@@ -213,5 +215,70 @@ describe("Croisée : lecture attachée à la société et à la paie courantes",
     m.active.mockResolvedValueOnce(source()).mockResolvedValueOnce({ ...source(), id: "autre" });
     expect((await loadCroiseePayslipTables(context()))[0].reason).toContain("changé pendant");
     m.scan.mockResolvedValue(null); expect((await loadCroiseePayslipTables(context()))[0].rows).toEqual([]);
+  });
+});
+
+const unitRule = (patch: Partial<CounterUnitRule> = {}): CounterUnitRule => ({ id: "00000000-0000-4000-8000-000000000001", counter: "cpN", unit: "jours-ouvres", from: "2026-10", to: "2026-10", active: true, confirmedAt: "2026-12-05T10:00:00Z", confirmedBy: "IDENTITE_FICTIVE_PRIVEE", ...patch });
+const unitDocument = (rule = unitRule()): CounterUnitsDocument => ({ version: 1, revision: 1, rules: [rule] });
+const totalFor = (x: Parameters<typeof buildCroiseePayslipTables>[0], id = "cpNBalanceDays4") => buildCroiseePayslipTables({ ...x, chapter: "absences" }).find(table => table.id === `payslip-${id}`)!;
+describe("Croisée : unités des stocks confirmées par société et compteur", () => {
+  it("reproduit exactement 1,25 + 2,75 = 4,00 sans changer les faits imprimés", () => {
+    const x = printedInput(); x.scan.records[0].counters!.cpN = printedCounter(12_500); x.scan.records[1].counters!.cpN = printedCounter(27_500);
+    const before = JSON.stringify(x.scan);
+    const t = totalFor({ ...x, counterUnits: unitDocument() });
+    expect(t.rows).toEqual([["2026-10", "Jours ouvrés", 40_000, 2, 2, 2]]);
+    expect(t.columns[2].label).toBe("Somme des soldes lus");
+    expect(t.source).toContain("confirmés le 2026-12-05"); expect(t.source).toContain("2026-10 → 2026-10"); expect(t.source).not.toContain("IDENTITE_FICTIVE_PRIVEE");
+    const sheet = complementSheets([], [t], true, 5, new Map())[0];
+    expect(sheet.columns[2].kind).toBe("etp"); expect(sheet.rows[0][2]).toBe(40_000); expect(JSON.stringify(sheet)).toContain("confirmés le 2026-12-05"); expect(JSON.stringify(sheet)).not.toContain("IDENTITE_FICTIVE_PRIVEE");
+    const raw = buildCroiseePayslipTables({ ...x, chapter: "absences", counterUnits: unitDocument() }).find(table => table.id === "payslip-counter-cpN")!;
+    expect(raw.rows.map(row => row[2])).toEqual(["Unité non précisée", "Unité non précisée"]);
+    expect(JSON.stringify(x.scan)).toBe(before);
+    expect(totalFor(x).rows[0][2]).toEqual({ nd: expect.any(String) });
+  });
+  it("ne confirme ni les autres compteurs, ni un mois hors période", () => {
+    const x = printedInput(); for (const r of x.scan.records) r.counters!.cpN1 = printedCounter(20_000);
+    expect(totalFor({ ...x, counterUnits: unitDocument() }, "cpN1BalanceDays4").rows[0][2]).toEqual({ nd: expect.any(String) });
+    expect(totalFor({ ...x, counterUnits: unitDocument(unitRule({ from: "2026-09", to: "2026-09" })) }).rows[0][2]).toEqual({ nd: expect.any(String) });
+    expect(totalFor({ ...x, months: ["2026-09", "2026-10"], counterUnits: unitDocument() }).rows[0][2]).toBe(70_000);
+  });
+  it("garde les heures sans conversion et les nombres négatifs et nuls explicites", () => {
+    const x = printedInput(); x.scan.records[0].counters!.cpN = printedCounter(-5_000); x.scan.records[1].counters!.cpN = printedCounter(0);
+    expect(totalFor({ ...x, counterUnits: unitDocument(unitRule({ unit: "hours" })) }).rows).toEqual([["2026-10", "Heures", -5_000, 2, 2, 2]]);
+    expect(totalFor(x, "rttBalanceDays4").rows).toEqual([["2026-10", "Heures", 45_000, 2, 2, 2]]);
+  });
+  it.each([printedCounter(10_000, "hours"), printedCounter(10_000, "days", "jours-ouvrables")])("bloque toute somme du compteur si un bulletin contredit le réglage", observation => {
+    const x = printedInput(); x.scan.records[0].counters!.cpN = observation;
+    const t = totalFor({ ...x, counterUnits: unitDocument() });
+    expect(t.rows).toHaveLength(1); expect(t.rows[0][2]).toEqual({ nd: expect.stringContaining("toute la somme") });
+    expect(t.reason).toContain("Conflit");
+    expect(buildCroiseePayslipTables({ ...x, chapter: "absences", counterUnits: unitDocument() }).find(table => table.id === "payslip-counter-cpN")!.rows).toHaveLength(2);
+  });
+  it("ne remplace aucun manque par zéro et signale une somme hors précision", () => {
+    const x = printedInput(); x.scan.records[0].counters!.cpN = printedCounter(null);
+    let t = totalFor({ ...x, counterUnits: unitDocument() }); expect(t.rows[0][2]).toBe(35_000); expect(t.rows[0][5]).toBe(1); expect(t.rows[1][2]).toEqual({ nd: expect.any(String) });
+    for (const r of x.scan.records) r.counters!.cpN = printedCounter(Number.MAX_SAFE_INTEGER);
+    t = totalFor({ ...x, counterUnits: unitDocument() }); expect(t.rows[0][2]).toEqual({ nd: "Somme hors précision entière." });
+  });
+  it("n’invente pas un nombre pour un ancien champ n.d. et exclut toujours les doubles bulletins", () => {
+    const old = input(); for (const r of old.scan.records) r.fields.cpNBalanceDays4 = { status: "review", value: null, code: "unit-unconfirmed", page: 1, line: 12 };
+    expect(totalFor({ ...old, counterUnits: unitDocument() }).rows[0][2]).toEqual({ nd: expect.any(String) });
+    const x = printedInput(); const duplicate = structuredClone(x.scan.records[0]); duplicate.payslipId += "-second"; duplicate.contractId += "-second"; x.scan.records.push(duplicate);
+    const t = totalFor({ ...x, counterUnits: unitDocument() }); expect(t.rows[0][2]).toBe(35_000); expect(t.rows[0][5]).toBe(1);
+  });
+  it("masque les unités résolues avant filtre si un autre mois contient un petit groupe", () => {
+    const x = printedInput(); x.canEdit = false; x.threshold = 2;
+    const old = record("HORS-PERIODE", "2026-09"); old.counters = printedCounters(); x.scan.records.push(old);
+    const t = totalFor({ ...x, counterUnits: unitDocument(unitRule({ from: "2026-09" })) });
+    expect(t.rows).toEqual([]); expect(t.reason).toContain("toutes les périodes");
+  });
+  it("ferme tous les totaux si les réglages sont illisibles, tout en conservant les distributions", async () => {
+    for (const x of [input(), printedInput()]) expect(totalFor({ ...x, counterUnitsError: "Réglages illisibles" }).rows).toEqual([]);
+    const x = printedInput(); expect(buildCroiseePayslipTables({ ...x, chapter: "absences", counterUnitsError: "Réglages illisibles" }).find(table => table.id === "payslip-counter-cpN")!.rows).toHaveLength(1);
+    m.scan.mockResolvedValue(x.scan); m.units.mockRejectedValue(new Error("MESSAGE_PRIVÉ_FICTIF"));
+    const tables = await loadCroiseePayslipTables(context({ chapter: { id: "absences" } }));
+    expect(tables.find(table => table.id === "payslip-cpNBalanceDays4")!.rows).toEqual([]);
+    expect(JSON.stringify(tables)).not.toContain("MESSAGE_PRIVÉ_FICTIF");
+    expect(tables.find(table => table.id === "payslip-counter-cpN")!.rows).toHaveLength(1);
   });
 });

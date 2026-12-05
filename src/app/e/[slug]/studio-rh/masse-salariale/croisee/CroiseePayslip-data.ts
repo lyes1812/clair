@@ -6,6 +6,9 @@ import type { ExportCell } from "@/lib/export/xlsx";
 import type { RhPayslipField, RhPayslipScan } from "@/lib/payroll/rh-payslips";
 import type { CounterObservation, PrintedCounters, SeniorityDurationObservation } from "@/lib/payroll/rh-payslip-supplements";
 import { loadRhPayslipScan } from "@/lib/payroll/rh-payslips-store";
+import type { CounterUnitsDocument } from "@/lib/payroll/counter-unit-settings";
+import { loadCounterUnits } from "@/lib/payroll/counter-unit-settings-store";
+import { COUNTER_TOTAL_UNIT_LABELS, counterUnitProvenance, resolveCounterForMonth } from "@/lib/payroll/counter-unit-resolution";
 import type { CroiseeContext } from "./context";
 
 const nd = (reason: string): ExportCell => ({ nd: reason });
@@ -15,7 +18,7 @@ const unavailable = (reason: string): ComplementTable[] => [{ id: "payslip-compl
 
 type NumericField = Exclude<RhPayslipField, "seniorityDate">;
 type RecordRow = RhPayslipScan["records"][number];
-type Input = { scan: RhPayslipScan; chapter: string; months: string[]; canEdit: boolean; threshold: number | null };
+type Input = { scan: RhPayslipScan; chapter: string; months: string[]; canEdit: boolean; threshold: number | null; counterUnits?: CounterUnitsDocument | null; counterUnitsError?: string | null };
 type DayBasis = "jours-ouvres" | "jours-ouvrables" | "jours-non-precises";
 const BALANCES: readonly NumericField[] = ["cpNBalanceDays4", "cpN1BalanceDays4", "rttBalanceDays4"];
 const dayBasis = (record: RecordRow, field: NumericField): DayBasis => record.fields[field]?.dayBasis ?? "jours-non-precises";
@@ -117,6 +120,32 @@ function printedPrivacyReason(scan: RhPayslipScan, key: Supplement, canEdit: boo
 const durationLabel = (value: SeniorityDurationObservation) => [value.years === null ? null : `${value.years} an${value.years > 1 ? "s" : ""}`, value.months === null ? null : `${value.months} mois`, value.days === null ? null : `${value.days} jour${value.days > 1 ? "s" : ""}`].filter(value => value !== null).join(" · ");
 const counterUnit = (value: CounterObservation) => value.unit === "hours" ? "Heures" : value.unit === "unknown" ? "Unité non précisée" : value.dayBasis === "jours-ouvres" ? "Jours ouvrés" : value.dayBasis === "jours-ouvrables" ? "Jours ouvrables" : "Jours · décompte non précisé";
 
+const BALANCE_FIELDS: Record<CounterKey, NumericField> = { cpN: "cpNBalanceDays4", cpN1: "cpN1BalanceDays4", rtt: "rttBalanceDays4" };
+function stockObservation(record: RecordRow, key: CounterKey): CounterObservation | null {
+  if (!record.pdfHash) return null;
+  if (record.counters !== undefined) return record.counters[key];
+  const field = BALANCE_FIELDS[key], found = record.fields[field];
+  const value = numericValue(record, field);
+  // Une ancienne valeur explicitement lue en jours est utilisable ; un ancien
+  // champ n.d. n'autorise aucune récupération du nombre par confirmation.
+  return value === null ? null : { status: "value", code: "explicit-value", value4: value, unit: "days", dayBasis: found.dayBasis ?? "jours-non-precises", page: found.page, line: found.line };
+}
+function resolvedPrivacyReason(scan: RhPayslipScan, key: CounterKey, document: CounterUnitsDocument | null | undefined, canEdit: boolean, threshold: number | null): string | null {
+  if (canEdit) return null;
+  if (threshold === null) return "Seuil de confidentialité non défini.";
+  for (const month of new Set(scan.records.map(record => record.month))) {
+    const records = scan.records.filter(record => record.month === month);
+    const groups = new Map<string, RecordRow[]>();
+    for (const record of records) {
+      const resolved = resolveCounterForMonth(key, month, stockObservation(record, key), document);
+      const group = `${resolved.status}:${resolved.unit ?? "unknown"}:${resolved.source ?? "none"}`;
+      groups.set(group, [...groups.get(group) ?? [], record]);
+    }
+    if ([...groups.values()].some(group => people(group) > 0 && people(group) < threshold)) return "Compteur masqué sur toutes les périodes pour empêcher de déduire un petit groupe depuis les unités confirmées, les conflits ou la couverture.";
+  }
+  return null;
+}
+
 /** Modèle agrégé partagé par l’écran et les exports ; aucun nom ni texte PDF. */
 export function buildCroiseePayslipTables(input: Input): ComplementTable[] {
   const { chapter, months, canEdit, threshold } = input;
@@ -162,7 +191,30 @@ export function buildCroiseePayslipTables(input: Input): ComplementTable[] {
   }
   const counters: [NumericField, string][] = [["cpNBalanceDays4", "Congés payés N"], ["cpN1BalanceDays4", "Congés payés N−1"], ["rttBalanceDays4", "RTT"]];
   const totals = counters.map(([field, label]) => {
-    const available = supported(scan, month);
+    const key = COUNTER_KEYS[field];
+    const settingsFailure = input.counterUnitsError || input.counterUnits === null ? input.counterUnitsError ?? "Réglages d’unité indisponibles ou illisibles : aucune somme de compteurs présentée." : null;
+    if (settingsFailure) return { ...common, id: `payslip-${field}`, title: `${label} · soldes des bulletins de ${month}`, sourceDate: monthBounds(month).end, columns: [column("Mois du bulletin"), column("Unité du total"), column("Somme des soldes lus", "etp")], rows: [], definition: "Les valeurs imprimées restent conservées. Les réglages d’unité doivent être rétablis avant de présenter une somme ; aucun ancien réglage n’est substitué.", reason: settingsFailure, population: people(records) };
+    const hasConfirmedRules = input.counterUnits?.rules.some(rule => rule.active && rule.counter === key);
+    if (scan.records.some(record => record.counters !== undefined) || hasConfirmedRules) {
+      const resolved = records.map(record => ({ record, value: resolveCounterForMonth(key, month, stockObservation(record, key), input.counterUnits) }));
+      const conflict = resolved.some(item => item.value.status === "conflict");
+      const units = [...new Set(resolved.filter(item => item.value.status === "value").map(item => item.value.unit!))].sort();
+      const hasUnconfirmed = resolved.some(item => item.value.status !== "value");
+      const read = records.filter(record => record.pdfHash !== null).length;
+      const rows: ExportCell[][] = !available ? [[month, "Unité non disponible", nd("Dernier mois sélectionné non couvert ; aucun solde d’un autre mois n’est reporté."), nd("Couverture non disponible."), nd("Couverture non disponible."), nd("Couverture non disponible.")]]
+        : conflict ? [[month, "Conflit d’unité", nd("L’unité d’au moins un bulletin contredit le réglage confirmé : toute la somme de ce compteur est bloquée pour ce mois."), records.length, read, 0]]
+          : units.map(unit => {
+            const group = resolved.filter(item => item.value.unit === unit && item.value.status === "value");
+            const sum = safeSum(group.map(item => item.value.value4!));
+            return [month, COUNTER_TOTAL_UNIT_LABELS[unit], sum === null ? nd("Somme hors précision entière.") : sum, records.length, read, group.length];
+          });
+      if (available && !conflict && (hasUnconfirmed || !units.length)) rows.push([month, "Unité non confirmée ou valeur non disponible", nd("Unité ou valeur non confirmée : aucune somme des valeurs absentes ou ambiguës ; une absence n’est jamais zéro."), records.length, read, 0]);
+      const provenance = [...new Map(resolved.filter(item => item.value.rule).map(item => [item.value.rule!.id, item.value.rule!])).values()].map(rule => `${label} : ${counterUnitProvenance(rule)}`).join(" ; ");
+      const table: ComplementTable = { ...common, id: `payslip-${field}`, title: `${label} · soldes des bulletins de ${month}`, source: `${source}${provenance ? ` ; unité de la société : ${provenance}` : ""}`, sourceDate: monthBounds(month).end, columns: [column("Mois du bulletin"), column("Unité du total"), column("Somme des soldes lus", "etp"), column("Bulletins disponibles", "nombre"), column("Bulletins lus", "nombre"), column("Bulletins additionnés", "nombre")], rows, definition: `Stock du dernier mois sélectionné uniquement : aucun cumul de mois, aucune reprise d’un mois précédent. Unité explicitement indiquée par le bulletin ou confirmée pour ${label} et pour cette période dans les réglages de la société. Aucun nombre absent n’est récupéré depuis un ancien champ n.d. Aucune conversion entre heures, jours ouvrés et jours ouvrables ; une ligne par unité compatible. Un conflit avec le bulletin bloque toute somme de ce compteur pour le mois. Les compteurs ambigus de personnes portant plusieurs bulletins dans le même mois sont exclus. ${incomplete}`, population: people(records), reason: conflict ? "Conflit entre bulletin et réglage d’unité confirmé : aucune somme partielle du compteur." : "Somme des seuls soldes lus et d’unité confirmée, distincte d’un solde exhaustif de la société ; les compteurs ambigus restent exclus." };
+      const protectedTable = protect(table, field);
+      const resolvedReason = resolvedPrivacyReason(scan, key, input.counterUnits, canEdit, threshold);
+      return resolvedReason ? { ...protectedTable, rows: [], reason: resolvedReason, population: null } : protectedTable;
+    }
     const bases: DayBasis[] = records.length ? [...new Set(records.map(record => dayBasis(record, field)))].sort() : ["jours-non-precises"];
     const rows = bases.map(basis => {
       const c = coverage(records.filter(record => dayBasis(record, field) === basis), field);
@@ -191,12 +243,13 @@ export async function loadCroiseePayslipTables(ctx: CroiseeContext): Promise<Com
   if (!ctx.period?.months.length) return unavailable("Choisis une période pour consulter les bulletins.");
   const pay = await ctx.load.payroll();
   if (pay.source !== "payfit" || !pay.read) return [];
-  const [scan, source] = await Promise.all([loadRhPayslipScan(ctx.workspace.id), activeSync(ctx.workspace.id, "payfit")]);
+  let counterUnits: CounterUnitsDocument | undefined; let counterUnitsError: string | null = null;
+  const [scan, source] = await Promise.all([loadRhPayslipScan(ctx.workspace.id), activeSync(ctx.workspace.id, "payfit"), ctx.chapter.id === "absences" ? loadCounterUnits(ctx.workspace.id).then(value => { counterUnits = value; }).catch(() => { counterUnitsError = "Réglages d’unité indisponibles ou illisibles : aucune somme de compteurs présentée. Les valeurs imprimées restent disponibles."; }) : Promise.resolve()]);
   if (!scan) return unavailable("Dans Données › PayFit, lance la lecture des données complémentaires des bulletins.");
   if (scan.status !== "complete" && scan.status !== "partial") return unavailable(scan.status === "running" ? "Lecture des bulletins en cours ; aucun résultat intermédiaire ni ancien résultat substitué." : "Lecture des bulletins interrompue ; rétablis la source avant de présenter des valeurs.");
   const companyId = (source?.summary as { company?: { id?: unknown } } | undefined)?.company?.id;
   if (!source || scan.payrollSyncId !== pay.read.syncId || source.id !== scan.payrollSyncId || companyId !== scan.companyId) return unavailable("Cette lecture des bulletins ne correspond pas à la société et à la paie actives ; relance une lecture pour ce périmètre.");
   const latest = await activeSync(ctx.workspace.id, "payfit");
   if (latest?.id !== source.id) return unavailable("La paie active a changé pendant le chargement ; aucune lecture de deux sources n’est mélangée.");
-  return buildCroiseePayslipTables({ scan, chapter: ctx.chapter.id, months: ctx.period.months, canEdit: ctx.canEdit, threshold: settingValue(ctx.settings.confidentialite) });
+  return buildCroiseePayslipTables({ scan, chapter: ctx.chapter.id, months: ctx.period.months, canEdit: ctx.canEdit, threshold: settingValue(ctx.settings.confidentialite), counterUnits, counterUnitsError });
 }
