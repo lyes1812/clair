@@ -1,6 +1,7 @@
 import ExcelJS from "exceljs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), load: vi.fn() }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), load: vi.fn(), record: vi.fn() }));
+vi.mock("@/lib/restructuring/crisis/versions", () => ({ recordDossierEdition: mocks.record }));
 vi.mock("@/lib/workspace", () => ({ requireWorkspace: mocks.auth }));
 vi.mock("@/lib/restructuring/crisis/dashboard-context", () => ({ loadDashboardContext: mocks.load }));
 import { buildWorkbook } from "@/lib/export/xlsx";
@@ -115,7 +116,7 @@ describe("Cap 13 : classeur du dossier de crise", () => {
 describe("Cap 13 : route d’export réservée aux éditeurs et administrateurs", () => {
   const request = (query = "") => new NextRequest(`http://localhost/e/fictif/studio-restructuring/cap13-export${query}`);
   const params = { params: Promise.resolve({ slug: "fictif" }) };
-  beforeEach(() => { vi.resetAllMocks(); mocks.auth.mockResolvedValue({ workspace: { id: "espace-fictif" } }); mocks.load.mockResolvedValue(context()); });
+  beforeEach(() => { vi.resetAllMocks(); mocks.auth.mockResolvedValue({ session: { user: { id: "u-fictif" } }, workspace: { id: "espace-fictif" } }); mocks.load.mockResolvedValue(context()); mocks.record.mockImplementation(async (_w, _u, i) => ({ number: 3, fingerprint: i.fingerprint, sameAs: null })); });
   it("un lecteur ou un non-membre est refusé avant toute lecture", async () => {
     mocks.auth.mockRejectedValue(new Error("404"));
     await expect(GET(request(), params)).rejects.toThrow("404");
@@ -126,12 +127,14 @@ describe("Cap 13 : route d’export réservée aux éditeurs et administrateurs"
     expect(mocks.load).toHaveBeenCalledWith("fictif", { scenario: "s1", date: "2026-02-28" });
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("spreadsheetml");
-    expect(response.headers.get("content-disposition")).toContain("cap13-dossier-de-crise-2026-03-04.xlsx");
+    expect(response.headers.get("content-disposition")).toContain("cap13-dossier-de-crise-2026-03-04-v3.xlsx");
+    expect(mocks.record).toHaveBeenCalledWith("espace-fictif", "u-fictif", { format: "xlsx", fingerprint: expect.stringMatching(/^[0-9a-f]{64}$/), scenario: "Scénario fictif" });
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
   it("rien à exporter : 422 avec la raison, pas un classeur vide", async () => {
     mocks.load.mockResolvedValue(context({ position: { kind: "nd", reason: "x" }, plan: { kind: "nd", reason: "y" }, scenarioPlan: null }));
     const response = await GET(request(), params);
     expect(response.status).toBe(422); expect(await response.text()).toContain("Rien à exporter");
+    expect(mocks.record).not.toHaveBeenCalled();
   });
 });

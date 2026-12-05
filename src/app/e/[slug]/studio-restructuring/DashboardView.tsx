@@ -126,7 +126,7 @@ function Alerts({ p }: { p: Props }) {
 export function DashboardView(p: Props) {
   const exportHref = href(p, "cash").replace("/studio-restructuring?", "/studio-restructuring/cap13-export?");
   return <div className="restructuring-view" data-testid="studio-restructuring-dashboard">
-    <header className="restructuring-header"><div className="ms-head"><span className="label">Studio Restructuring</span><h1>{VIEWS.find((view) => view.id === "dashboard")?.label}</h1><p className="desc">Quand la trésorerie rompt-elle, que doit l’entreprise, et à qui ?</p></div>{p.canEdit && (p.plan.kind === "value" || p.position.kind === "value") ? <ExportMenu testid="cap13-export" options={[{ label: "Dossier de crise (Excel)", href: exportHref, testid: "cap13-export-xlsx" }]} /> : null}</header>
+    <header className="restructuring-header"><div className="ms-head"><span className="label">Studio Restructuring</span><h1>{VIEWS.find((view) => view.id === "dashboard")?.label}</h1><p className="desc">Quand la trésorerie rompt-elle, que doit l’entreprise, et à qui ?</p></div>{p.canEdit && (p.plan.kind === "value" || p.position.kind === "value") ? <ExportMenu testid="cap13-export" options={[{ label: "Dossier de crise (Excel)", href: exportHref, testid: "cap13-export-xlsx" }, { label: "Dossier de crise (PDF)", href: exportHref.replace("/cap13-export?", "/cap13-dossier?"), testid: "cap13-export-pdf" }]} /> : null}</header>
     <FamilyTabs current="dashboard" label="Vues du Studio Restructuring" testid="restructuring-tabs" tabs={VIEWS.map((view) => ({ key: view.id, label: view.label, href: href(p, view.id) }))} />
     <Reading />
     <Filters p={p} />

@@ -353,3 +353,26 @@ export function cashToOverdue(cashCents: number | null, echuCents: number): { ki
   if (echuCents <= 0) return { kind: "nd", reason: "Aucun passif échu connu à la date d’arrêté." };
   return { kind: "value", hundredths: Number((BigInt(cashCents) * 200n + BigInt(echuCents)) / (2n * BigInt(echuCents))) };
 }
+
+export type ScheduleRow = { id: RankId | null; label: string; count: number; echuCents: number; weeks: number[]; auDelaCents: number; ndCents: number; totalCents: number };
+/**
+ * Cap 13, lot L7 : passif exigible par rang et par échéance (échu, semaines 1 à 13, au-delà, sans échéance), hors charges à
+ * payer et factures payées depuis. Une ligne par rang, puis « Rang non choisi » (jamais classé d'office), puis le total.
+ */
+export function claimsSchedule(claims: Claim[]): { rows: ScheduleRow[]; total: ScheduleRow } {
+  const exigible = claims.filter((c) => c.exigibility.kind !== "non_exigible" && c.exigibility.kind !== "payee");
+  const build = (id: RankId | null, label: string, members: Claim[]): ScheduleRow => {
+    const row: ScheduleRow = { id, label, count: members.length, echuCents: 0, weeks: Array(HORIZON_WEEKS).fill(0), auDelaCents: 0, ndCents: 0, totalCents: 0 };
+    for (const c of members) {
+      const e = c.exigibility;
+      if (e.kind === "echu") row.echuCents += c.amountCents;
+      else if (e.kind === "semaine") row.weeks[e.week - 1] += c.amountCents;
+      else if (e.kind === "au_dela") row.auDelaCents += c.amountCents;
+      else row.ndCents += c.amountCents;
+      row.totalCents += c.amountCents;
+    }
+    return row;
+  };
+  const rows = [...RANKS.map((r) => build(r.id, r.label, exigible.filter((c) => c.rank === r.id))), build(null, "Rang non choisi", exigible.filter((c) => c.rank === null))];
+  return { rows, total: build(null, "Total du passif exigible", exigible) };
+}

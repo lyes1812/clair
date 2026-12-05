@@ -77,6 +77,7 @@ export async function loadCashContext(slug: string, query: CrisisQuery) {
     generated, claims: claimsPart.claims, claimNotices: claimsPart.claimNotices,
     bankAccounts: ledger.map((a) => ({ masked: a.masked, warnings: a.warnings, gaps: a.gaps })),
     categorizationStats: categorization.unreadable ? null : categorizationStats(categorization.flows),
+    bankFlows: categorization.flows, bankFlowsUnreadable: categorization.unreadable,
     toPlan, openItems, supplierNet, prefill: prefillOf(query),
   };
 }

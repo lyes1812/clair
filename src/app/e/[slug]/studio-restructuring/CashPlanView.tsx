@@ -286,7 +286,7 @@ function ToPlan({ p }: { p: Props }) {
 export function CashPlanView(p: Props) {
   const plan = p.plan;
   return <div className="restructuring-view" data-testid="studio-restructuring-cash">
-    <header className="restructuring-header"><div className="ms-head"><span className="label">Studio Restructuring</span><h1>{VIEWS.find((view) => view.id === "cash")?.label}</h1><p className="desc">La trésorerie tient-elle sur les treize prochaines semaines, et sinon quand rompt-elle ?</p></div>{p.canEdit && (plan.kind === "value" || p.position.kind === "value") ? <ExportMenu testid="cap13-export" options={[{ label: "Dossier de crise (Excel)", href: exportHref(p), testid: "cap13-export-xlsx" }]} /> : null}</header>
+    <header className="restructuring-header"><div className="ms-head"><span className="label">Studio Restructuring</span><h1>{VIEWS.find((view) => view.id === "cash")?.label}</h1><p className="desc">La trésorerie tient-elle sur les treize prochaines semaines, et sinon quand rompt-elle ?</p></div>{p.canEdit && (plan.kind === "value" || p.position.kind === "value") ? <ExportMenu testid="cap13-export" options={[{ label: "Dossier de crise (Excel)", href: exportHref(p), testid: "cap13-export-xlsx" }, { label: "Dossier de crise (PDF)", href: exportHref(p).replace("/cap13-export?", "/cap13-dossier?"), testid: "cap13-export-pdf" }]} /> : null}</header>
     <FamilyTabs current="cash" label="Vues du Studio Restructuring" testid="restructuring-tabs" tabs={VIEWS.map((view) => ({ key: view.id, label: view.label, href: href(p, view.id) }))} />
     <Reading p={p} />
     <Filters p={p} />

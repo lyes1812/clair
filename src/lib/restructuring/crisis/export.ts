@@ -5,6 +5,11 @@ import { DIRECTIONS, FLOW_CATEGORIES, GENERATED_SOURCES, RECURRENCES, START_SOUR
 import type { GeneratedPlan } from "./sources";
 import type { AvailableAssets, CrisisRatio, ScenarioRow, TopCreditor } from "./dashboard";
 import { DEBT_NATURES, RANKS, type Amount, type CrisisItem, type CrisisPosition } from "./model";
+import { canonicalJson, sha256 } from "@/lib/crypto";
+import type { FecCheck } from "@/lib/fec/controls";
+import { categoryLabel, type CategorizedFlow } from "@/lib/bank/categories";
+import { claimsSchedule, exigibilityLabel, HORIZON_WEEKS, weekStartOf, type ClaimsView } from "./claims";
+import type { DashboardAlert } from "./dashboard";
 
 // Cap 13, lot 3 — classeur Excel du dossier de crise : ce que montrent les deux vues, au centime, sans recalcul.
 // Une valeur absente sort « n.d. » avec sa raison, jamais zéro. Le détail par tiers porte des noms de créanciers :
@@ -16,6 +21,13 @@ export type CrisisExportContext = Pick<CashContext, "workspaceName" | "exercise"
   scenarios?: { rows: ScenarioRow[]; unavailable: string[] } | null;
   assets?: AvailableAssets; ratio?: CrisisRatio;
   creditors?: { top: TopCreditor[]; count: number; totalCents: number; topCents: number } | null;
+  /** Lot L7 : passif par créance, flux bancaires catégorisés, contrôles et hypothèses. */
+  claims?: ClaimsView;
+  bankFlows?: CategorizedFlow[]; bankFlowsUnreadable?: boolean;
+  bankAccounts?: { masked: string; warnings: string[] }[];
+  fecChecks?: FecCheck[] | null; fecReason?: string | null;
+  alerts?: DashboardAlert[];
+  scenarioPlans?: ScenarioPlan[] | null;
 };
 type PositionValue = Extract<CrisisPosition, { kind: "value" }>;
 type ScenarioValue = Extract<ScenarioPlan, { kind: "value" }>;
@@ -212,6 +224,109 @@ function creditorsSheet(c: NonNullable<CrisisExportContext["creditors"]>): Sheet
   };
 }
 
+const nombre = (key: string, header: string, width = 12): ColumnSpec => ({ key, header, kind: "nombre", width });
+const date = (key: string, header: string, width = 14): ColumnSpec => ({ key, header, kind: "date", width });
+const SOURCE_LABEL = { balance: "Balance âgée", fec: "FEC" } as const;
+const ORIGIN_LABEL = { saisie: "Saisie", apprise: "Règle apprise", regle: "Référentiel", ia: "Proposition IA" } as const;
+const CHECK_STATUS = { ok: "Conforme", fail: "Constat", nd: "n.d." } as const;
+const LEVEL_LABEL = { fort: "Avertissement fort", avertissement: "Avertissement", information: "Information" } as const;
+
+/** Passif exigible par rang et par échéance : échu, semaines 1 à 13 (même calendrier que le plan), au-delà, sans échéance. */
+function scheduleSheet(claims: ClaimsView): SheetSpec {
+  const columns = [text("rank", "Rang", 30), nombre("count", "Créances"), eur("echu", "Échu EUR", 18)];
+  if (claims.kind === "nd") return { name: "Passif par rang et échéance", columns, rows: [["Passif par créance", "", { nd: claims.reason }]], note: claims.reason };
+  const weeks = Array.from({ length: HORIZON_WEEKS }, (_, i) => eur(`s${i + 1}`, `S${i + 1} ${formatDate(weekStartOf(claims.asOf, i + 1)).slice(0, 5)}`, 16));
+  const { rows, total } = claimsSchedule(claims.claims);
+  const line = (r: typeof total): ExportCell[] => [r.label, r.count, r.echuCents, ...r.weeks, r.auDelaCents, r.ndCents, r.totalCents];
+  return {
+    name: "Passif par rang et échéance",
+    columns: [...columns, ...weeks, eur("audela", "Au-delà EUR", 18), eur("nd", "Sans échéance EUR", 20), eur("total", "Total EUR", 20)],
+    rows: [...rows.map(line), line(total)],
+    note: `Créances du passif exigible au ${formatDate(claims.asOf)}, hors charges à payer et factures payées depuis. Semaine 1 = semaine calendaire (lundi → dimanche) qui contient la date d’arrêté ; la colonne porte son lundi. Une créance sans rang n’est jamais classée d’office.`,
+  };
+}
+
+/** Une ligne par créance, avec sa source, son échéance, son rang et leur origine. */
+function claimsSheet(claims: ClaimsView): SheetSpec {
+  const columns = [text("creditor", "Créancier", 36), text("nature", "Nature", 26), text("source", "Source", 14), text("account", "Compte", 12), text("aux", "Auxiliaire", 14), text("invoice", "Facture", 18), date("invoiceDate", "Date de facture"), date("due", "Échéance"), text("dueOrigin", "Échéance lue ou saisie", 20), text("exig", "Exigibilité", 28), text("rank", "Rang", 28), text("rankOrigin", "Rang choisi pour", 18), eur("amount", "Montant EUR", 18), text("match", "Rapprochement FEC", 34), text("paid", "Paiement après l’arrêté", 40)];
+  if (claims.kind === "nd") return { name: "Créances", columns, rows: [["Passif par créance", "", "", "", "", "", "", "", "", "", "", "", { nd: claims.reason }, "", ""]], note: claims.reason };
+  const exig = (c: (typeof claims.claims)[number]): ExportCell => c.exigibility.kind === "nd" ? { nd: c.exigibility.reason } : c.exigibility.kind === "non_exigible" ? `Non exigible : ${c.exigibility.reason}` : exigibilityLabel(c.exigibility, claims.asOf);
+  return {
+    name: "Créances", columns,
+    rows: claims.claims.map((c): ExportCell[] => [
+      c.creditor, c.natureLabel, SOURCE_LABEL[c.source], c.accountId ?? "", c.auxiliary ?? "", c.invoice ?? "", c.invoiceDate ?? "", c.dueDate ?? "",
+      c.dueOrigin === "lue" ? "Lue" : c.dueOrigin === "saisie" ? "Saisie dans Clair" : "", exig(c),
+      c.rank ? rankLabel(c.rank) : "Non choisi", c.rankOrigin === "nature" ? "La nature" : c.rankOrigin === "creance" ? "Cette créance" : "",
+      c.amountCents, c.fecMatch ? `Règle ${c.fecMatch.rule} · ${formatDate(c.fecMatch.date)}${c.fecMatch.pieceRef ? ` · pièce ${c.fecMatch.pieceRef}` : ""}` : c.source === "balance" ? "Aucune écriture rapprochée" : "",
+      c.paid ? `Payée le ${formatDate(c.paid.date)} (règle ${c.paid.rule}) · ${c.paid.label}` : "",
+    ]),
+    note: `Passif au ${formatDate(claims.asOf)} : une créance par facture de la balance âgée, puis une par solde créditeur du FEC hors fournisseurs couverts par la balance. Une échéance absente est n.d., jamais supposée.`,
+  };
+}
+
+/** Flux des relevés bancaires appliqués avec leur catégorie, son origine et le motif. */
+function bankFlowsSheet(flows: CategorizedFlow[], unreadable: boolean): SheetSpec {
+  return {
+    name: "Flux bancaires catégorisés",
+    columns: [date("date", "Date"), text("label", "Libellé", 50), text("counterparty", "Contrepartie", 28), text("tier", "Tiers retenu", 26), eur("amount", "Montant EUR (encaissement +, décaissement −)", 30), text("category", "Catégorie", 28), text("origin", "Origine", 18), text("reason", "Règle ou motif", 40), text("confidence", "Confiance", 12), text("review", "À revoir", 40)],
+    rows: [...flows].sort((a, b) => a.date.localeCompare(b.date) || a.key.localeCompare(b.key)).map((f): ExportCell[] => [
+      f.date, f.label, f.counterparty ?? "", f.tier ?? "", f.amountCents, categoryLabel(f.category) ?? "Non catégorisé", f.source ? ORIGIN_LABEL[f.source] : "",
+      f.reason ?? "", f.confidence === null ? "" : `${Math.round(f.confidence * 100)} %`, f.review ? `Oui${f.reviewReason ? ` : ${f.reviewReason}` : ""}` : "",
+    ]),
+    note: `${unreadable ? "Catégories enregistrées illisibles : les flux sont listés sans elles. " : ""}Mouvements des relevés appliqués dans Données, dédoublonnés. Un flux non catégorisé n’entre dans aucune ligne calculée.`,
+  };
+}
+
+/** Contrôles : alertes du tableau de bord, FEC F01 à F09, balance âgée ↔ FEC, continuité des relevés bancaires. */
+function controlsSheet(ctx: CrisisExportContext): SheetSpec {
+  const rows: ExportCell[][] = [];
+  for (const a of ctx.alerts ?? []) rows.push(["Alerte du tableau de bord", a.source, LEVEL_LABEL[a.level], a.text]);
+  if (ctx.fecChecks) for (const c of ctx.fecChecks) rows.push([`${c.code} · ${c.label}`, "FEC", CHECK_STATUS[c.status], c.detail]);
+  else rows.push(["Contrôles F01 à F09", "FEC", "n.d.", ctx.fecReason ?? "Aucun rapport de contrôle."]);
+  const claims = ctx.claims;
+  if (claims?.kind === "value") {
+    const c = claims.control;
+    rows.push(c.kind === "nd" ? ["Balance âgée ↔ FEC 401", "Balance âgée", "n.d.", c.reason]
+      : ["Balance âgée ↔ FEC 401", "Balance âgée", c.gapCents === 0 ? "Conforme" : c.strong ? "Constat (écart significatif)" : "Constat", `Balance âgée ${formatEur(c.agedCents)} ; FEC ${formatEur(c.fecCents)} ; écart ${formatEur(c.gapCents)} ; ${c.lines.length} fournisseur(s) en écart.`]);
+  } else if (claims) rows.push(["Balance âgée ↔ FEC 401", "Balance âgée", "n.d.", claims.reason]);
+  if (ctx.bankAccounts) {
+    if (!ctx.bankAccounts.length) rows.push(["Continuité des relevés", "Relevés bancaires", "n.d.", "Aucun relevé bancaire appliqué."]);
+    for (const a of ctx.bankAccounts) rows.push(a.warnings.length ? [`Continuité des relevés · ${a.masked}`, "Relevés bancaires", "Constat", a.warnings.join(" ")] : [`Continuité des relevés · ${a.masked}`, "Relevés bancaires", "Conforme", "Soldes continus, aucun trou de plus de 5 jours ouvrés, historique suffisant."]);
+  }
+  return {
+    name: "Contrôles", columns: [text("check", "Contrôle", 60), text("source", "Source", 20), text("status", "Statut", 26), text("detail", "Détail", 110)], rows,
+    note: "Constats des contrôles automatiques de Clair. Un contrôle n.d. n’a pas pu être fait, avec sa raison.",
+  };
+}
+
+/** Hypothèses saisies dans Clair qui font les chiffres du dossier. */
+function hypothesesSheet(ctx: CrisisExportContext): SheetSpec {
+  const s = ctx.settings;
+  const plan = ctx.plan.kind === "value" ? ctx.plan : null;
+  const rows: ExportCell[][] = [
+    ["Solde de départ", plan ? START_SOURCE_LABELS[plan.start.source] : "n.d.", plan ? plan.start.cents : { nd: ctx.plan.kind === "nd" ? ctx.plan.reason : "n.d." }, plan ? `Au ${formatDate(plan.start.date)}` : ""],
+    ["Découvert autorisé", s.overdraftCents === null ? "Non saisi" : "Saisi", s.overdraftCents ?? "", s.overdraftCents === null ? "La rupture se mesure par rapport à zéro ; aucune autorisation non tirée n’est comptée dans l’actif disponible." : "Seuil de rupture du plan"],
+    ...GENERATED_SOURCES.map((g): ExportCell[] => ["Lignes calculées · " + g.label, s.generated.sources[g.id] ? "Ajoutées au plan" : "Non ajoutées", "", ""]),
+    ["Lignes de flux saisies", `${s.flows.length} ligne(s)`, "", "Onglet « Flux saisis »"],
+  ];
+  if (ctx.position.kind === "value") for (const n of ctx.position.natures) rows.push([`Rang de la nature · ${n.label}`, rankLabel(n.rank), "", n.rank ? "Choisi dans Clair" : "Aucun rang supposé"]);
+  if (ctx.claims?.kind === "value") {
+    const cl = ctx.claims.claims;
+    rows.push(["Échéances saisies créance par créance", `${cl.filter((c) => c.dueOrigin === "saisie").length} créance(s)`, "", "Onglet « Créances », colonne « Échéance lue ou saisie »"]);
+    rows.push(["Rangs choisis créance par créance", `${cl.filter((c) => c.rankOrigin === "creance").length} créance(s)`, "", "Onglet « Créances », colonne « Rang choisi pour »"]);
+  }
+  for (const sp of ctx.scenarioPlans ?? []) {
+    if (sp.kind === "nd") { rows.push(["Scénario", "n.d.", "", sp.reason]); continue; }
+    if (!sp.outcomes.length) rows.push([`Scénario « ${sp.scenario.name} »`, "Aucune mesure", "", ""]);
+    for (const o of sp.outcomes) rows.push([`Scénario « ${sp.scenario.name} »`, o.label, o.beyondCents || "", o.inapplicable ? `Non appliquée : ${o.inapplicable}` : "Appliquée"]);
+  }
+  return {
+    name: "Hypothèses", columns: [text("hyp", "Hypothèse", 56), text("value", "Valeur", 70), eur("amount", "Montant EUR", 20), text("obs", "Observations", 70)], rows,
+    note: `Hypothèses enregistrées dans Clair (révision ${s.revision}). Le montant d’une mesure de scénario est ce qu’elle reporte après la semaine ${WEEK_COUNT}.`,
+  };
+}
+const formatEur = (cents: number) => `${(cents / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+
 const DEFINITIONS = [
   { term: "Disponibilités", definition: "Soldes débiteurs des comptes de banque, d’établissements financiers et de caisse (51 hors 519, 53, 54) à la date d’arrêté, à-nouveaux compris. Un compte créditeur est un découvert, classé en dette bancaire." },
   { term: "Dettes comptabilisées", definition: `Soldes créditeurs par nature : ${DEBT_NATURES.map((n) => `${n.label.toLowerCase()} (${n.accounts})`).join(" ; ")}. Échues et non échues confondues : ce n’est pas le passif exigible.` },
@@ -247,13 +362,37 @@ export function crisisWorkbook(ctx: CrisisExportContext): WorkbookSpec | null {
       summary(ctx),
       ...(ctx.position.kind === "value" ? positionSheets(ctx.position) : []),
       ...(plan ? planSheets(ctx, plan) : []),
+      ...(ctx.claims ? [scheduleSheet(ctx.claims), claimsSheet(ctx.claims)] : []),
       ...(ctx.creditors ? [creditorsSheet(ctx.creditors)] : []),
       ...(sp ? scenarioSheets(sp) : []),
+      ...(ctx.bankFlows ? [bankFlowsSheet(ctx.bankFlows, ctx.bankFlowsUnreadable ?? false)] : []),
+      ...(ctx.alerts || ctx.fecChecks !== undefined ? [controlsSheet(ctx)] : []),
+      hypothesesSheet(ctx),
     ],
     sources: [
       { label: "FEC appliqué dans Données", detail: ctx.exercise ? `${ctx.exercise.filename} ; exercice du ${formatDate(ctx.exercise.firstDate)} au ${formatDate(ctx.exercise.lastDate)} ; un seul exercice lu.` : "Aucun FEC appliqué : trésorerie et dettes n.d.", syncedAt: null, status: ctx.exercise ? "Lecture appliquée" : "Absent" },
       { label: "Plan de trésorerie saisi dans Clair", detail: `${ctx.settings.flows.length} ligne(s) de flux, ${GENERATED_SOURCES.filter((g) => ctx.settings.generated.sources[g.id]).length} source(s) de lignes calculées, ${ctx.settings.scenarios.length} scénario(s), révision ${ctx.settings.revision}. ${ctx.settings.start ? "Solde de départ saisi." : plan?.start.source === "releve" ? "Solde de départ lu dans les relevés bancaires." : "Solde de départ lu dans le FEC."}`, syncedAt: null, status: plan ? "Calculé à la demande" : "Non calculable" },
     ],
     definitions: DEFINITIONS,
+  };
+}
+
+export const CONFIDENTIAL = "Document préparatoire, confidentiel";
+/** Empreinte SHA-256 des données du dossier (feuilles, filtres, sources) : l'heure d'export n'y entre pas. Mêmes données, même empreinte. */
+export function dossierFingerprint(spec: WorkbookSpec): string {
+  const { generatedAt: _at, ...content } = spec;
+  return sha256(canonicalJson(content));
+}
+export type DossierVersion = { number: number; fingerprint: string; sameAs: number | null };
+/** Numéro de version, empreinte et mention de confidentialité, portés par le titre et la feuille Filtres. */
+export function stampVersion(spec: WorkbookSpec, v: DossierVersion): WorkbookSpec {
+  return {
+    ...spec, title: `${spec.title} v${v.number} · ${CONFIDENTIAL.toLowerCase()}`,
+    filters: [
+      { label: "Version", value: `v${v.number}${v.sameAs ? ` (mêmes données que la v${v.sameAs})` : ""}` },
+      { label: "Empreinte des données (SHA-256)", value: v.fingerprint },
+      { label: "Mention", value: CONFIDENTIAL },
+      ...spec.filters,
+    ],
   };
 }

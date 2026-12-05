@@ -33,7 +33,8 @@ export type EventKind =
   | "budget.bulk_raises"
   | "budget.hypotheses_imported"
   | "budget.reference_saved"
-  | "budget.reference_deleted";
+  | "budget.reference_deleted"
+  | "cap13.exported";
 
 export async function recordEvent(
   workspaceId: string,
