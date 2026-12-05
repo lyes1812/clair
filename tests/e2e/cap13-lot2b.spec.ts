@@ -104,7 +104,7 @@ test("Cap 13 lot 2b : scénario comparé au plan de base, mesures tracées, plan
   const exported = await page.request.get(exportHref!);
   expect(exported.status()).toBe(200);
   expect(exported.headers()["content-type"]).toContain("spreadsheetml");
-  expect(exported.headers()["content-disposition"]).toContain("cap13-dossier-de-crise-2026-03-04.xlsx");
+  expect(exported.headers()["content-disposition"]).toMatch(/cap13-dossier-de-crise-2026-03-04-v\d+\.xlsx/);
   expect(exported.headers()["cache-control"]).toBe("no-store");
   expect((await exported.body()).byteLength).toBeGreaterThan(5_000);
   await page.keyboard.press("Escape");

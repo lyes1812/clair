@@ -18,7 +18,7 @@ test("FEC : dépôt, aperçu, application, réimport détecté, exercice remplac
 
   await page.getByLabel(/Fichiers FEC/).setInputFiles([fec({ exerciseEnd: "2025-09" })]);
   await page.getByRole("button", { name: "Déposer et prévisualiser" }).click();
-  await expect(page).toHaveURL(/\/donnees\/synchro\/[0-9a-f-]{36}$/);
+  await expect(page).toHaveURL(/\/donnees\/synchro\/[0-9a-f-]{36}(\?societe=[0-9a-f-]{36})?$/);
   await expect(page.getByTestId("sync-status")).toHaveText("Aperçu à valider");
   const exercises = page.getByTestId("fec-exercises").first();
   await expect(exercises).toContainText("000000000");

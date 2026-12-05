@@ -15,6 +15,10 @@ export type EventKind =
   | "source.discarded"
   | "dsn.uploaded"
   | "fec.uploaded"
+  | "bank.uploaded"
+  | "aged.uploaded"
+  | "ia.called"
+  | "bank.categorized"
   | "setting.changed"
   | "rh.rebuilt"
   | "rh.rebuild_failed"
@@ -29,7 +33,8 @@ export type EventKind =
   | "budget.bulk_raises"
   | "budget.hypotheses_imported"
   | "budget.reference_saved"
-  | "budget.reference_deleted";
+  | "budget.reference_deleted"
+  | "cap13.exported";
 
 export async function recordEvent(
   workspaceId: string,

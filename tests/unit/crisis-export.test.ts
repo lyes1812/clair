@@ -1,8 +1,9 @@
 import ExcelJS from "exceljs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), load: vi.fn() }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), load: vi.fn(), record: vi.fn() }));
+vi.mock("@/lib/restructuring/crisis/versions", () => ({ recordDossierEdition: mocks.record }));
 vi.mock("@/lib/workspace", () => ({ requireWorkspace: mocks.auth }));
-vi.mock("@/lib/restructuring/crisis/cash-context", () => ({ loadCashContext: mocks.load }));
+vi.mock("@/lib/restructuring/crisis/dashboard-context", () => ({ loadDashboardContext: mocks.load }));
 import { buildWorkbook } from "@/lib/export/xlsx";
 import { buildCashPlan, buildScenarioPlan, emptyCashPlan, type CashFlow, type CashPlanSettings, type Scenario } from "@/lib/restructuring/crisis/cashplan";
 import { crisisWorkbook, type CrisisExportContext } from "@/lib/restructuring/crisis/export";
@@ -78,6 +79,18 @@ describe("Cap 13 : classeur du dossier de crise", () => {
     expect(base.sheets.some((s) => s.name.startsWith("Scénario"))).toBe(false);
     expect(base.filters.find((f) => f.label === "Scénario")?.value).toBe("Plan de base seul");
   });
+  it("lignes calculées : onglet présent si une source est ajoutée, montant calculé et retenu, statut et calcul", () => {
+    const g = (id: string, amountCents: number) => ({ id, label: `Créance fictive ${id}`, category: "suppliers" as const, direction: "out" as const, amountCents, date: "2026-03-20", recurrence: "once" as const, until: null, source: "creances" as const, basis: "Échéance lue dans la balance âgée." });
+    const generated = { flows: [g("g-c-a", 300_000), g("g-c-b", 100_000), g("g-c-c", 50_000)], notes: [{ source: "creances" as const, kind: "value" as const, reason: null, notes: [] }, { source: "clients" as const, kind: "nd" as const, reason: "Historique bancaire trop court.", notes: [] }], overdue: [] };
+    const settings: CashPlanSettings = { ...context().settings, generated: { sources: { creances: true, recurrences: false, clients: true }, adjustments: { "g-c-b": { amountCents: 80_000 }, "g-c-c": { removed: true } } } };
+    const spec = crisisWorkbook(context({ settings, generated }))!;
+    const rows = sheet(spec, "Lignes calculées").rows;
+    expect(rows.find((r) => r[1] === "Créance fictive g-c-a")!.slice(7, 10)).toEqual([300_000, 300_000, "Dans le plan"]);
+    expect(rows.find((r) => r[1] === "Créance fictive g-c-b")!.slice(7, 10)).toEqual([100_000, 80_000, "Dans le plan, montant corrigé"]);
+    expect(rows.find((r) => r[1] === "Créance fictive g-c-c")!.slice(8, 10)).toEqual(["", "Retirée par l’utilisateur"]);
+    expect(rows.find((r) => r[0].toString().startsWith("Encaissements clients"))![7]).toEqual({ nd: "Historique bancaire trop court." });
+    expect(crisisWorkbook(context({ generated }))!.sheets.some((s) => s.name === "Lignes calculées")).toBe(false);
+  });
   it("une partie n.d. reste n.d. avec sa raison ; rien à exporter quand tout est n.d.", () => {
     const noFec = crisisWorkbook(context({ position: { kind: "nd", reason: "Aucun FEC appliqué dans Données." }, exercise: null, asOf: null }))!;
     expect(row(noFec, "Synthèse", "Trésorerie et dettes à date")[1]).toEqual({ nd: "Aucun FEC appliqué dans Données." });
@@ -103,7 +116,7 @@ describe("Cap 13 : classeur du dossier de crise", () => {
 describe("Cap 13 : route d’export réservée aux éditeurs et administrateurs", () => {
   const request = (query = "") => new NextRequest(`http://localhost/e/fictif/studio-restructuring/cap13-export${query}`);
   const params = { params: Promise.resolve({ slug: "fictif" }) };
-  beforeEach(() => { vi.resetAllMocks(); mocks.auth.mockResolvedValue({ workspace: { id: "espace-fictif" } }); mocks.load.mockResolvedValue(context()); });
+  beforeEach(() => { vi.resetAllMocks(); mocks.auth.mockResolvedValue({ session: { user: { id: "u-fictif" } }, workspace: { id: "espace-fictif" } }); mocks.load.mockResolvedValue(context()); mocks.record.mockImplementation(async (_w, _u, i) => ({ number: 3, fingerprint: i.fingerprint, sameAs: null })); });
   it("un lecteur ou un non-membre est refusé avant toute lecture", async () => {
     mocks.auth.mockRejectedValue(new Error("404"));
     await expect(GET(request(), params)).rejects.toThrow("404");
@@ -114,12 +127,14 @@ describe("Cap 13 : route d’export réservée aux éditeurs et administrateurs"
     expect(mocks.load).toHaveBeenCalledWith("fictif", { scenario: "s1", date: "2026-02-28" });
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("spreadsheetml");
-    expect(response.headers.get("content-disposition")).toContain("cap13-dossier-de-crise-2026-03-04.xlsx");
+    expect(response.headers.get("content-disposition")).toContain("cap13-dossier-de-crise-2026-03-04-v3.xlsx");
+    expect(mocks.record).toHaveBeenCalledWith("espace-fictif", "u-fictif", { format: "xlsx", fingerprint: expect.stringMatching(/^[0-9a-f]{64}$/), scenario: "Scénario fictif" });
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
   it("rien à exporter : 422 avec la raison, pas un classeur vide", async () => {
     mocks.load.mockResolvedValue(context({ position: { kind: "nd", reason: "x" }, plan: { kind: "nd", reason: "y" }, scenarioPlan: null }));
     const response = await GET(request(), params);
     expect(response.status).toBe(422); expect(await response.text()).toContain("Rien à exporter");
+    expect(mocks.record).not.toHaveBeenCalled();
   });
 });

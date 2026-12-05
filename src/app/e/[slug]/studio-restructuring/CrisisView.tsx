@@ -11,16 +11,17 @@ import { PanelHead, ReadDetails, Tile } from "../studio-rh/masse-salariale/compo
 import { ActionForm } from "../studio-rh/hypotheses/ActionForm";
 import type { FormState } from "../studio-rh/hypotheses/actions";
 import { Field } from "../studio-rh/hypotheses/shared";
+import { ClaimsSection, type ClaimsAction } from "./ClaimsSection";
 
 export type CrisisRanksAction = (previous: FormState, form: FormData) => Promise<FormState>;
-type Props = CrisisContext & { saveRanks?: CrisisRanksAction };
+type Props = CrisisContext & { saveRanks?: CrisisRanksAction; saveClaims?: ClaimsAction };
 type Value = Extract<CrisisPosition, { kind: "value" }>;
 
 const rankLabel = (id: string | null) => RANKS.find((rank) => rank.id === id)?.label ?? null;
 
 function tabHref(p: Props, view: string) {
   const query = new URLSearchParams({ vue: view });
-  if (view === "crisis" || view === "cash") {
+  if (view === "crisis" || view === "cash" || view === "dashboard") {
     if (p.exercise) query.set("exercice", p.exercise.filename);
     if (p.asOf) query.set("date", p.asOf);
   } else {
@@ -51,7 +52,7 @@ function Reading({ p }: { p: Props }) {
     <p>Chaque montant est le solde d’un compte, ou d’un compte auxiliaire, calculé sur les écritures de l’exercice jusqu’à la date d’arrêté, à-nouveaux compris. Un seul exercice est lu à la fois.</p>
     <p><strong>Disponibilités</strong> : soldes débiteurs des comptes de banque, d’établissements financiers et de caisse (51 hors 519, 53, 54). Un compte de trésorerie créditeur est un découvert, classé en dette bancaire.</p>
     <p><strong>Dettes comptabilisées</strong> : soldes créditeurs par nature — {DEBT_NATURES.map((n) => `${n.label.toLowerCase()} (${n.accounts})`).join(" ; ")}. Les soldes débiteurs de ces comptes (acomptes, avances, crédits de TVA) sont affichés à part et ne sont jamais déduits.</p>
-    <p><strong>Ce n’est pas encore le passif exigible.</strong> Le FEC ne contient aucune date d’échéance : Clair ne sait pas dire, à partir de lui seul, quelle part de ces dettes est échue. L’échéancier sera saisi dans la trésorerie à 13 semaines.</p>
+    <p><strong>Ce n’est pas encore le passif exigible.</strong> Le FEC ne contient aucune date d’échéance : Clair ne sait pas dire, à partir de lui seul, quelle part de ces dettes est échue. Le passif par créance, plus bas, lit les échéances de la balance âgée fournisseurs et celles que tu saisis ; une créance sans échéance reste n.d.</p>
     <p><strong>Rang</strong> : choisi par toi pour chaque nature de dette. Clair ne qualifie aucune créance et ne suppose aucun rang ; ce classement par nature est une simplification à valider avec le conseil de l’entreprise.</p>
     <p>Non lus ici : clients (41 hors 419), comptes d’attente et de régularisation (47, 48), dépréciations (49, 59), virements internes (58). La lecture Pennylane par API n’est pas utilisée pour ces soldes.</p>
   </ReadDetails></div>;
@@ -87,10 +88,11 @@ function Ranks({ p, position }: { p: Props; position: Value }) {
 export function CrisisView(p: Props) {
   const position = p.position;
   return <div className="restructuring-view" data-testid="studio-restructuring-crisis">
-    <header className="restructuring-header"><div className="ms-head"><span className="label">Studio Restructuring</span><h1>{VIEWS.find((view) => view.id === "crisis")?.label}</h1><p className="desc">De quelle trésorerie l’entreprise dispose-t-elle, et que doit-elle, à une date donnée ?</p></div>{p.canEdit && position.kind === "value" ? <ExportMenu testid="cap13-export" options={[{ label: "Dossier de crise (Excel)", href: tabHref(p, "cash").replace("/studio-restructuring?", "/studio-restructuring/cap13-export?"), testid: "cap13-export-xlsx" }]} /> : null}</header>
+    <header className="restructuring-header"><div className="ms-head"><span className="label">Studio Restructuring</span><h1>{VIEWS.find((view) => view.id === "crisis")?.label}</h1><p className="desc">De quelle trésorerie l’entreprise dispose-t-elle, et que doit-elle, à une date donnée ?</p></div>{p.canEdit && position.kind === "value" ? <ExportMenu testid="cap13-export" options={[{ label: "Dossier de crise (Excel)", href: tabHref(p, "cash").replace("/studio-restructuring?", "/studio-restructuring/cap13-export?"), testid: "cap13-export-xlsx" }, { label: "Dossier de crise (PDF)", href: tabHref(p, "cash").replace("/studio-restructuring?", "/studio-restructuring/cap13-dossier?"), testid: "cap13-export-pdf" }]} /> : null}</header>
     <FamilyTabs current="crisis" label="Vues du Studio Restructuring" testid="restructuring-tabs" tabs={VIEWS.map((view) => ({ key: view.id, label: view.label, href: tabHref(p, view.id) }))} />
     <Reading p={p} />
     <Filters p={p} />
+    {p.fecAlerts?.length ? <ul className="restructuring-notices" data-testid="crisis-fec-alerts">{p.fecAlerts.map((alert) => <li className="notice" key={alert}>{alert} <a href={`/e/${p.slug}/donnees/fec#controles`}>Rapport de contrôle</a></li>)}</ul> : null}
     {p.notices.length ? <ul className="restructuring-notices" data-testid="crisis-notices">{p.notices.map((notice) => <li className="notice" key={notice}>{notice}</li>)}</ul> : null}
     {position.kind === "nd" ? <section className="panel restructuring-section" data-testid="crisis-unavailable"><h2>Position non disponible</h2><p className="nd">n.d. — {position.reason}</p><a className="btn" href={`/e/${p.slug}/donnees`}>Ouvrir Données</a></section> : <>
       <dl className="facts ms-tiles four restructuring-tiles" data-testid="crisis-tiles">
@@ -103,6 +105,7 @@ export function CrisisView(p: Props) {
       {position.cash.items.length ? <section className="panel restructuring-section" data-testid="crisis-cash"><PanelHead title="Disponibilités par compte" desc={`${position.lineCount} écriture${position.lineCount === 1 ? "" : "s"} de trésorerie et de dette lue${position.lineCount === 1 ? "" : "s"} jusqu’à la date d’arrêté`} /><Items items={position.cash.items} label="Disponibilités par compte" /></section> : null}
       <Natures position={position} />
       <Ranks p={p} position={position} />
+      {p.asOf ? <ClaimsSection claims={p.claims} aged={p.aged} notices={p.claimNotices} slug={p.slug} exercise={p.exercise?.filename ?? null} asOf={p.asOf} ranks={p.ranks} cash={position.cash.available} save={p.saveClaims} /> : null}
     </>}
   </div>;
 }

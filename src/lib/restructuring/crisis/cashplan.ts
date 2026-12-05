@@ -1,5 +1,6 @@
 import { addDays, addMonthsToDate, isIsoDate } from "@/lib/dates";
 import { toCents } from "@/lib/money";
+import type { DebtNatureId, RankId } from "./model";
 
 // Cap 13, lot 2a — trésorerie à 13 semaines, plan de base.
 // Projection traçable : le solde de départ vient du FEC ou d'une saisie datée, et chaque euro d'une semaine remonte à
@@ -17,7 +18,9 @@ export const FLOW_CATEGORIES = [
   { id: "payroll", label: "Salaires" },
   { id: "social", label: "Charges sociales" },
   { id: "tax", label: "TVA et impôts" },
+  { id: "rent", label: "Loyers" },
   { id: "loans", label: "Emprunts et banques" },
+  { id: "capex", label: "Investissements" },
   { id: "other", label: "Autres" },
 ] as const;
 export type FlowCategoryId = typeof FLOW_CATEGORIES[number]["id"];
@@ -32,7 +35,29 @@ export type CashFlow = {
   date: string; recurrence: Recurrence;
   /** Dernière date possible d'une occurrence ; null = sans fin (toujours null pour un flux ponctuel). */
   until: string | null;
+  /** Lot L5, lignes calculées seulement : mois (AAAA-MM) sans occurrence, déjà couverts par une créance. */
+  exceptMonths?: string[];
 };
+
+// Lot L5 — lignes calculées depuis le passif, les relevés et les encaissements : jamais stockées, recalculées à chaque
+// lecture ; seules les corrections de l'utilisateur (montant, retrait) sont stockées, sous la clé stable de la ligne.
+export const GENERATED_SOURCES = [
+  { id: "creances", label: "Créances à échoir (passif)" },
+  { id: "recurrences", label: "Flux récurrents des relevés bancaires" },
+  { id: "clients", label: "Encaissements clients (moyenne des 13 dernières semaines)" },
+] as const;
+export type GeneratedSourceId = typeof GENERATED_SOURCES[number]["id"];
+export type GeneratedFlow = CashFlow & {
+  source: GeneratedSourceId;
+  /** Comment la ligne est calculée, affiché à côté d'elle. */
+  basis: string;
+  /** Créance d'origine (source « creances ») : nature et rang, pour les leviers de scénario. */
+  claim?: { key: string; nature: DebtNatureId; rank: RankId | null };
+};
+export type GeneratedAdjustment = { amountCents?: number; removed?: true };
+export type GeneratedSettings = { sources: Record<GeneratedSourceId, boolean>; adjustments: Record<string, GeneratedAdjustment> };
+export const emptyGenerated = (): GeneratedSettings => ({ sources: { creances: false, recurrences: false, clients: false }, adjustments: {} });
+export const MAX_ADJUSTMENTS = 500;
 export type CashStart = { date: string; cents: number };
 
 // Lot 2b — scénarios : des mesures appliquées par-dessus le plan de base, qui n'est jamais modifié.
@@ -46,7 +71,17 @@ export type Measure =
   /** Étalement : les occurrences de la ligne dans le plan sont remplacées par `count` échéances égales. */
   | { id: string; kind: "etalement"; flowId: string; count: number; frequency: "weekly" | "monthly"; firstDate: string }
   /** Encaissement exceptionnel, présent dans le scénario seulement. */
-  | { id: string; kind: "encaissement"; label: string; nature: InflowNature; amountCents: number; date: string };
+  | { id: string; kind: "encaissement"; label: string; nature: InflowNature; amountCents: number; date: string }
+  /**
+   * Lot L5 — moratoire fournisseurs : la part gelée (en ‰) des créances visées (toutes les chirographaires, ou une liste)
+   * sort de ses semaines et revient en `count` échéances égales à partir de `firstDate`.
+   */
+  | { id: string; kind: "moratoire"; target: "chirographaire" | "liste"; claimKeys: string[]; permille: number; count: number; frequency: "weekly" | "monthly"; firstDate: string }
+  /**
+   * Lot L5 — délais URSSAF ou fiscaux (plan CCSF, échéancier) : l'arriéré échu (gelé dans la base) et/ou les créances à
+   * échoir de l'organisme sont remplacés par `months` mensualités égales à partir de `firstDate`.
+   */
+  | { id: string; kind: "delais"; organisme: "social" | "tax"; echu: boolean; aEchoir: boolean; months: number; firstDate: string };
 export type Scenario = { id: string; name: string; measures: Measure[] };
 export type CashPlanSettings = {
   revision: number;
@@ -56,8 +91,10 @@ export type CashPlanSettings = {
   overdraftCents: number | null;
   flows: CashFlow[];
   scenarios: Scenario[];
+  /** Lot L5 : sources de lignes calculées activées et corrections par ligne. Absent d'un plan antérieur = tout désactivé. */
+  generated: GeneratedSettings;
 };
-export const emptyCashPlan = (): CashPlanSettings => ({ revision: 0, start: null, overdraftCents: null, flows: [], scenarios: [] });
+export const emptyCashPlan = (): CashPlanSettings => ({ revision: 0, start: null, overdraftCents: null, flows: [], scenarios: [], generated: emptyGenerated() });
 
 const CATEGORY_IDS = new Set<string>(FLOW_CATEGORIES.map((c) => c.id));
 const DIRECTION_IDS = new Set<string>(DIRECTIONS.map((d) => d.id));
@@ -92,6 +129,16 @@ function parseMeasure(value: unknown): Measure | null {
     return isId(m.flowId) && isCount(m.count, 2, 60) && (m.frequency === "weekly" || m.frequency === "monthly") && plausible(m.firstDate)
       ? { id: m.id, kind: "etalement", flowId: m.flowId, count: m.count, frequency: m.frequency, firstDate: m.firstDate } : null;
   }
+  if (m.kind === "moratoire") {
+    const keys = Array.isArray(m.claimKeys) && m.claimKeys.length <= MAX_FLOWS && m.claimKeys.every(isId) ? m.claimKeys as string[] : null;
+    const listOk = keys !== null && (m.target === "chirographaire" ? keys.length === 0 : m.target === "liste" && keys.length > 0 && new Set(keys).size === keys.length);
+    return listOk && isCount(m.permille, 1, 1000) && isCount(m.count, 1, 60) && (m.frequency === "weekly" || m.frequency === "monthly") && plausible(m.firstDate)
+      ? { id: m.id, kind: "moratoire", target: m.target as "chirographaire" | "liste", claimKeys: keys!, permille: m.permille, count: m.count, frequency: m.frequency, firstDate: m.firstDate } : null;
+  }
+  if (m.kind === "delais") {
+    return (m.organisme === "social" || m.organisme === "tax") && typeof m.echu === "boolean" && typeof m.aEchoir === "boolean" && (m.echu || m.aEchoir) && isCount(m.months, 1, 60) && plausible(m.firstDate)
+      ? { id: m.id, kind: "delais", organisme: m.organisme, echu: m.echu, aEchoir: m.aEchoir, months: m.months, firstDate: m.firstDate } : null;
+  }
   if (m.kind === "encaissement") {
     return typeof m.label === "string" && m.label.trim() !== "" && m.label.length <= 120 && typeof m.nature === "string" && NATURE_IDS.has(m.nature) && isAmount(m.amountCents) && plausible(m.date)
       ? { id: m.id, kind: "encaissement", label: m.label, nature: m.nature as InflowNature, amountCents: m.amountCents, date: m.date } : null;
@@ -106,7 +153,7 @@ function parseScenario(value: unknown): Scenario | null {
   const measures = s.measures.map(parseMeasure);
   if (measures.some((m) => m === null) || new Set(measures.map((m) => m!.id)).size !== measures.length) return null;
   // Une ligne de base ne porte qu'une mesure par scénario : un report et un étalement ne se cumulent pas.
-  const targets = measures.flatMap((m) => m!.kind === "encaissement" ? [] : [m!.flowId]);
+  const targets = measures.flatMap((m) => m!.kind === "report" || m!.kind === "etalement" ? [m!.flowId] : []);
   if (new Set(targets).size !== targets.length) return null;
   return { id: s.id, name: s.name, measures: measures as Measure[] };
 }
@@ -131,7 +178,29 @@ export function parseCashPlan(value: unknown): CashPlanSettings | null {
   if (!Array.isArray(rawScenarios) || rawScenarios.length > MAX_SCENARIOS) return null;
   const scenarios = rawScenarios.map(parseScenario);
   if (scenarios.some((sc) => sc === null) || new Set(scenarios.map((sc) => sc!.id)).size !== scenarios.length) return null;
-  return { revision: v.revision, start, overdraftCents: v.overdraftCents as number | null, flows: flows as CashFlow[], scenarios: scenarios as Scenario[] };
+  const generated = v.generated === undefined ? emptyGenerated() : parseGenerated(v.generated);
+  if (!generated) return null;
+  return { revision: v.revision, start, overdraftCents: v.overdraftCents as number | null, flows: flows as CashFlow[], scenarios: scenarios as Scenario[], generated };
+}
+
+function parseGenerated(value: unknown): GeneratedSettings | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  const src = v.sources as Record<string, unknown> | undefined;
+  if (!src || typeof src !== "object" || GENERATED_SOURCES.some((g) => typeof src[g.id] !== "boolean")) return null;
+  const adj = v.adjustments as Record<string, unknown> | undefined;
+  if (!adj || typeof adj !== "object" || Array.isArray(adj) || Object.keys(adj).length > MAX_ADJUSTMENTS) return null;
+  const adjustments: Record<string, GeneratedAdjustment> = {};
+  for (const [key, raw] of Object.entries(adj)) {
+    if (!isId(key) || raw === null || typeof raw !== "object") return null;
+    const a = raw as Record<string, unknown>;
+    if (Object.keys(a).some((k) => k !== "amountCents" && k !== "removed")) return null;
+    if (a.amountCents !== undefined && !isAmount(a.amountCents)) return null;
+    if (a.removed !== undefined && a.removed !== true) return null;
+    if (a.amountCents === undefined && a.removed === undefined) return null;
+    adjustments[key] = { ...(a.amountCents !== undefined ? { amountCents: a.amountCents as number } : {}), ...(a.removed ? { removed: true as const } : {}) };
+  }
+  return { sources: Object.fromEntries(GENERATED_SOURCES.map((g) => [g.id, src[g.id] as boolean])) as Record<GeneratedSourceId, boolean>, adjustments };
 }
 
 const text = (form: FormData, name: string) => String(form.get(name) ?? "").trim();
@@ -163,7 +232,7 @@ export function startFromForm(form: FormData): { start: CashStart | null; overdr
   let start: CashStart | null = null;
   if (date || amount) {
     const cents = toCents(amount);
-    if (!plausible(date) || !isBalance(cents)) throw new Error("Solde saisi : une date valide et un montant en euros sont requis ensemble. Laisse les deux vides pour revenir au solde du FEC.");
+    if (!plausible(date) || !isBalance(cents)) throw new Error("Solde saisi : une date valide et un montant en euros sont requis ensemble. Laisse les deux vides pour revenir au solde des relevés bancaires ou du FEC.");
     start = { date, cents };
   }
   const overdraftText = text(form, "overdraft");
@@ -195,6 +264,34 @@ export function measureFromForm(form: FormData, id: string): Measure {
     const date = text(form, "date");
     if (!plausible(date)) throw new Error("Date de l’encaissement requise.");
     return { id, kind, label, nature: nature as InflowNature, amountCents, date };
+  }
+  if (kind === "moratoire") {
+    const target = text(form, "target");
+    if (target !== "chirographaire" && target !== "liste") throw new Error("Choisis les créances visées : toutes les chirographaires ou une liste.");
+    const claimKeys = target === "liste" ? [...new Set(form.getAll("claimKeys").map((v) => String(v).trim()).filter(Boolean))] : [];
+    if (target === "liste" && (!claimKeys.length || !claimKeys.every(isId))) throw new Error("Choisis au moins une créance dans la liste.");
+    const percent = Number(text(form, "percent").replace(",", "."));
+    const permille = Math.round(percent * 10);
+    if (!Number.isFinite(percent) || !isCount(permille, 1, 1000) || Math.abs(percent * 10 - permille) > 1e-9) throw new Error("Part gelée : pourcentage de 0,1 à 100, au dixième près.");
+    const count = Number(text(form, "count"));
+    if (!isCount(count, 1, 60)) throw new Error("Moratoire : nombre entier d’échéances de reprise, de 1 à 60.");
+    const frequency = text(form, "frequency");
+    if (frequency !== "weekly" && frequency !== "monthly") throw new Error("Choisis une fréquence : chaque semaine ou chaque mois.");
+    const firstDate = text(form, "firstDate");
+    if (!plausible(firstDate)) throw new Error("Date de reprise requise.");
+    return { id, kind, target, claimKeys, permille, count, frequency, firstDate };
+  }
+  if (kind === "delais") {
+    const organisme = text(form, "organisme");
+    if (organisme !== "social" && organisme !== "tax") throw new Error("Choisis l’organisme : URSSAF et organismes sociaux, ou administration fiscale.");
+    const echu = form.get("echu") === "on";
+    const aEchoir = form.get("aEchoir") === "on";
+    if (!echu && !aEchoir) throw new Error("Coche l’arriéré échu, les créances à échoir, ou les deux.");
+    const months = Number(text(form, "months"));
+    if (!isCount(months, 1, 60)) throw new Error("Délais : nombre entier de mensualités, de 1 à 60.");
+    const firstDate = text(form, "firstDate");
+    if (!plausible(firstDate)) throw new Error("Date de la première mensualité requise.");
+    return { id, kind, organisme, echu, aEchoir, months, firstDate };
   }
   if (kind !== "report" && kind !== "etalement") throw new Error("Type de mesure inconnu.");
   const flowId = text(form, "flowId");
@@ -228,13 +325,14 @@ export function occurrences(flow: CashFlow, after: string, upTo: string): string
   for (let k = 0; ; k++) {
     const date = flow.recurrence === "weekly" ? addDays(flow.date, 7 * k) : flow.recurrence === "monthly" ? addMonthsToDate(flow.date, k) : flow.date;
     if (date > last) break;
-    if (date > after) out.push(date);
+    if (date > after && !flow.exceptMonths?.includes(date.slice(0, 7))) out.push(date);
     if (flow.recurrence === "once") break;
   }
   return out;
 }
 
-export type PlanStart = CashStart & { source: "fec" | "saisi" };
+export type PlanStart = CashStart & { source: "fec" | "releve" | "saisi" };
+export const START_SOURCE_LABELS: Record<PlanStart["source"], string> = { saisi: "Solde bancaire saisi", releve: "Soldes de clôture des relevés bancaires", fec: "Soldes bancaires nets du FEC" };
 /** `measureId` : le montant vient d'une mesure de scénario, appliquée à la ligne `flowId` quand elle en vise une. */
 export type Contribution = { flowId: string | null; measureId: string | null; label: string; date: string; cents: number };
 export type RowCategory = FlowCategoryId | "exceptional";
@@ -254,7 +352,7 @@ export type PlanValue = {
 };
 export type CashPlan = { kind: "nd"; reason: string } | PlanValue;
 
-type Entry = { flowId: string | null; measureId: string | null; label: string; category: RowCategory; direction: Direction; date: string; amountCents: number };
+type Entry = { flowId: string | null; measureId: string | null; label: string; category: RowCategory; direction: Direction; date: string; amountCents: number; claim?: GeneratedFlow["claim"] };
 const ROW_ORDER: RowCategory[] = [...FLOW_CATEGORIES.map((c) => c.id), "exceptional"];
 const rowLabel = (category: RowCategory) => category === "exceptional" ? "Exceptionnels" : FLOW_CATEGORIES.find((c) => c.id === category)!.label;
 
@@ -264,7 +362,7 @@ function frame(start: PlanStart) {
 }
 
 /** Occurrences des lignes de base dans ]date de départ ; fin de la semaine 13], et lignes sans occurrence avec leur raison. */
-function baseEntries(start: PlanStart, horizonEnd: string, flows: CashFlow[]) {
+function baseEntries(start: PlanStart, horizonEnd: string, flows: (CashFlow | GeneratedFlow)[]) {
   const entries: Entry[] = [];
   const ignored: PlanValue["ignored"] = [];
   for (const flow of flows) {
@@ -276,7 +374,8 @@ function baseEntries(start: PlanStart, horizonEnd: string, flows: CashFlow[]) {
       ignored.push({ flowId: flow.id, label: flow.label, cents: flow.amountCents, direction: flow.direction, reason });
       continue;
     }
-    for (const date of dates) entries.push({ flowId: flow.id, measureId: null, label: flow.label, category: flow.category, direction: flow.direction, date, amountCents: flow.amountCents });
+    const claim = "claim" in flow ? flow.claim : undefined;
+    for (const date of dates) entries.push({ flowId: flow.id, measureId: null, label: flow.label, category: flow.category, direction: flow.direction, date, amountCents: flow.amountCents, ...(claim ? { claim } : {}) });
   }
   return { entries, ignored };
 }
@@ -321,11 +420,28 @@ function aggregate(start: PlanStart, overdraftCents: number | null, entries: Ent
  * Seules les occurrences strictement postérieures à la date de départ comptent : le solde de départ contient déjà
  * les mouvements de ce jour-là et des jours précédents.
  */
-export function buildCashPlan(start: PlanStart | null, startReason: string, settings: CashPlanSettings): CashPlan {
+export function buildCashPlan(start: PlanStart | null, startReason: string, settings: CashPlanSettings, generated: GeneratedFlow[] = []): CashPlan {
   if (!start) return { kind: "nd", reason: startReason };
   if (!plausible(start.date) || !isBalance(start.cents)) return { kind: "nd", reason: "Solde de départ illisible ou hors limites." };
-  const { entries, ignored } = baseEntries(start, frame(start).horizonEnd, settings.flows);
-  return aggregate(start, settings.overdraftCents, entries, ignored);
+  const lines = planLines(settings, generated);
+  const { entries, ignored } = baseEntries(start, frame(start).horizonEnd, lines.flows);
+  return aggregate(start, settings.overdraftCents, entries, [...ignored, ...lines.removed]);
+}
+
+/**
+ * Lignes du plan de base : lignes saisies, puis lignes calculées des sources activées, corrigées par l'utilisateur.
+ * Une ligne calculée retirée reste listée avec sa raison ; un montant corrigé remplace le montant calculé.
+ */
+export function planLines(settings: CashPlanSettings, generated: GeneratedFlow[]): { flows: (CashFlow | GeneratedFlow)[]; removed: PlanValue["ignored"] } {
+  const removed: PlanValue["ignored"] = [];
+  const kept: GeneratedFlow[] = [];
+  for (const g of generated) {
+    if (!settings.generated.sources[g.source]) continue;
+    const adj = settings.generated.adjustments[g.id];
+    if (adj?.removed) { removed.push({ flowId: g.id, label: g.label, cents: g.amountCents, direction: g.direction, reason: "ligne calculée retirée par l’utilisateur" }); continue; }
+    kept.push(adj?.amountCents !== undefined ? { ...g, amountCents: adj.amountCents, basis: `${g.basis} Montant corrigé par l’utilisateur (calculé : ${(g.amountCents / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €).` } : g);
+  }
+  return { flows: [...settings.flows, ...kept], removed };
 }
 
 export type MeasureOutcome = {
@@ -347,6 +463,8 @@ export type ScenarioPlan =
   };
 
 const describe = (m: Measure, flow: CashFlow | undefined) => m.kind === "encaissement" ? m.label
+  : m.kind === "moratoire" ? `Moratoire · ${m.permille / 10} % gelé ${m.target === "chirographaire" ? "des créances chirographaires" : `de ${m.claimKeys.length} créance${m.claimKeys.length > 1 ? "s" : ""}`}, reprise en ${m.count} échéance${m.count > 1 ? "s" : ""}`
+  : m.kind === "delais" ? `Délais ${m.organisme === "social" ? "URSSAF et organismes sociaux" : "fiscaux"} · ${[m.echu ? "arriéré échu" : null, m.aEchoir ? "créances à échoir" : null].filter(Boolean).join(" et ")} en ${m.months} mensualité${m.months > 1 ? "s" : ""}`
   : m.kind === "report" ? `Report de ${m.weeks} semaine${m.weeks === 1 ? "" : "s"} · ${flow?.label ?? "ligne supprimée"}`
   : `Étalement en ${m.count} échéances · ${flow?.label ?? "ligne supprimée"}`;
 
@@ -354,21 +472,36 @@ const describe = (m: Measure, flow: CashFlow | undefined) => m.kind === "encaiss
  * Scénario = plan de base + mesures. Le plan de base n'est pas modifié. Une mesure qui ne peut pas s'appliquer
  * entièrement n'est pas appliquée du tout, et sa raison est donnée.
  */
-export function buildScenarioPlan(base: CashPlan, settings: CashPlanSettings, scenario: Scenario): ScenarioPlan {
+export type ScenarioInputs = {
+  generated: GeneratedFlow[];
+  /** Arriéré échu par nature (gelé dans la base) : repris par le levier « délais URSSAF ou fiscaux ». */
+  overdue: { nature: DebtNatureId; cents: number }[];
+};
+export function buildScenarioPlan(base: CashPlan, settings: CashPlanSettings, scenario: Scenario, inputs: ScenarioInputs = { generated: [], overdue: [] }): ScenarioPlan {
   if (base.kind === "nd") return { kind: "nd", reason: base.reason };
   const start = base.start;
   const { horizonEnd } = frame(start);
-  const built = baseEntries(start, horizonEnd, settings.flows);
+  const lines = planLines(settings, inputs.generated);
+  const built = baseEntries(start, horizonEnd, lines.flows);
+  const allFlows = lines.flows;
   let entries = built.entries;
   const outcomes: MeasureOutcome[] = [];
   for (const measure of scenario.measures) {
-    const flow = measure.kind === "encaissement" ? undefined : settings.flows.find((f) => f.id === measure.flowId);
+    const flow = measure.kind === "report" || measure.kind === "etalement" ? allFlows.find((f) => f.id === measure.flowId) : undefined;
     const outcome: MeasureOutcome = { measureId: measure.id, kind: measure.kind, label: describe(measure, flow), inapplicable: null, beyondCents: 0 };
     outcomes.push(outcome);
     if (measure.kind === "encaissement") {
       if (measure.date <= start.date) outcome.inapplicable = "date antérieure ou égale à la date de départ";
       else if (measure.date > horizonEnd) outcome.inapplicable = "date postérieure à la treizième semaine";
       else entries.push({ flowId: null, measureId: measure.id, label: `${measure.label} · ${INFLOW_NATURES.find((n) => n.id === measure.nature)!.label}`, category: "exceptional", direction: "in", date: measure.date, amountCents: measure.amountCents });
+      continue;
+    }
+    if (measure.kind === "moratoire" || measure.kind === "delais") {
+      if (measure.firstDate <= start.date) { outcome.inapplicable = measure.kind === "moratoire" ? "date de reprise antérieure ou égale à la date de départ" : "première mensualité antérieure ou égale à la date de départ"; continue; }
+      const result = measure.kind === "moratoire" ? applyMoratoire(entries, measure) : applyDelais(entries, measure, inputs.overdue);
+      if (typeof result === "string") { outcome.inapplicable = result; continue; }
+      outcome.beyondCents = result.installments.filter((e) => e.date > horizonEnd).reduce((sum, e) => sum + e.amountCents, 0);
+      entries = [...result.rest, ...result.installments.filter((e) => e.date <= horizonEnd)];
       continue;
     }
     const own = entries.filter((e) => e.flowId === measure.flowId && e.measureId === null);
@@ -408,9 +541,58 @@ export function buildScenarioPlan(base: CashPlan, settings: CashPlanSettings, sc
 }
 const frDate = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 
+/** `count` échéances égales de `total` à partir de `firstDate` ; le reliquat d'arrondi est porté par la dernière. */
+function installmentsOf(total: number, count: number, frequency: "weekly" | "monthly", firstDate: string, base: Omit<Entry, "date" | "amountCents" | "label">, label: string): Entry[] {
+  const each = Math.floor(total / count);
+  return Array.from({ length: count }, (_, i) => ({
+    ...base,
+    date: frequency === "weekly" ? addDays(firstDate, 7 * i) : addMonthsToDate(firstDate, i),
+    amountCents: i === count - 1 ? total - each * (count - 1) : each,
+    label: `${label} (échéance ${i + 1}/${count})`,
+  }));
+}
+
+/**
+ * Moratoire : sur chaque décaissement de créance visée, la part gelée = arrondi inférieur de montant × ‰ / 1000 ; le reste
+ * est payé à sa date. Le total gelé revient en échéances égales.
+ */
+function applyMoratoire(entries: Entry[], m: Extract<Measure, { kind: "moratoire" }>): { rest: Entry[]; installments: Entry[] } | string {
+  const keys = new Set(m.claimKeys);
+  const targeted = (e: Entry) => e.measureId === null && e.direction === "out" && e.claim !== undefined && (m.target === "chirographaire" ? e.claim.rank === "chirographaire" : keys.has(e.claim.key));
+  const hits = entries.filter(targeted);
+  if (!hits.length) return m.target === "chirographaire" ? "aucune créance chirographaire à échoir dans les 13 semaines (rang saisi requis)" : "aucune des créances choisies n’est à échoir dans les 13 semaines";
+  let frozen = 0;
+  const rest: Entry[] = [];
+  for (const e of entries) {
+    if (!hits.includes(e)) { rest.push(e); continue; }
+    const part = Math.floor((e.amountCents * m.permille) / 1000);
+    frozen += part;
+    if (e.amountCents - part > 0) rest.push({ ...e, amountCents: e.amountCents - part, label: `${e.label} (part non gelée)` });
+  }
+  if (frozen < m.count) return "part gelée trop faible pour ce nombre d’échéances";
+  const category = new Set(hits.map((e) => e.category)).size === 1 ? hits[0].category : "other";
+  return { rest, installments: installmentsOf(frozen, m.count, m.frequency, m.firstDate, { flowId: null, measureId: m.id, category, direction: "out" }, "Reprise du moratoire") };
+}
+
+/** Délais URSSAF ou fiscaux : l'arriéré échu (s'il est coché) et les créances à échoir de l'organisme (si coché) deviennent des mensualités. */
+function applyDelais(entries: Entry[], m: Extract<Measure, { kind: "delais" }>, overdue: ScenarioInputs["overdue"]): { rest: Entry[]; installments: Entry[] } | string {
+  const hits = m.aEchoir ? entries.filter((e) => e.measureId === null && e.direction === "out" && e.claim?.nature === m.organisme) : [];
+  const echu = m.echu ? overdue.filter((o) => o.nature === m.organisme).reduce((sum, o) => sum + o.cents, 0) : 0;
+  const total = hits.reduce((sum, e) => sum + e.amountCents, 0) + echu;
+  const who = m.organisme === "social" ? "des organismes sociaux" : "de l’administration fiscale";
+  if (total <= 0) return `aucun montant ${who} concerné (arriéré échu nul et aucune créance à échoir dans les 13 semaines)`;
+  if (total < m.months) return "montant trop faible pour ce nombre de mensualités";
+  return {
+    rest: entries.filter((e) => !hits.includes(e)),
+    installments: installmentsOf(total, m.months, "monthly", m.firstDate, { flowId: null, measureId: m.id, category: m.organisme, direction: "out" }, m.organisme === "social" ? "Plan de délais URSSAF / organismes sociaux" : "Plan de délais fiscal"),
+  };
+}
+
 // --- Postes fournisseurs non lettrés : aide à la saisie, jamais une échéance.
 export type SupplierLine = {
   accountId: string; auxiliary: string | null; auxiliaryLabel: string | null; date: string; pieceRef: string | null; pieceDate: string | null;
+  /** Libellé de l'écriture (absent des écritures de comptes de personnes). */
+  label?: string | null;
   debitCents: number | null; creditCents: number | null;
   /** false : écriture importée avant la lecture du lettrage (information absente, à ne pas confondre avec « non lettré »). */
   letteringKnown: boolean; lettering: string | null; letteringDate: string | null;
