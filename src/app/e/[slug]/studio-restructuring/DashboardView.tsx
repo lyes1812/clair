@@ -1,5 +1,6 @@
 import "@/styles/masse-salariale.css";
 import "@/styles/restructuring.css";
+import "@/styles/cap13-dossier.css";
 import { Money, MoneyUnitLabel } from "@/components/Money";
 import { ExportMenu } from "@/components/ExportMenu";
 import { FamilyTabs } from "@/components/FamilyTabs";
@@ -11,9 +12,10 @@ import type { DashboardContext } from "@/lib/restructuring/crisis/dashboard-cont
 import type { DashboardAlert } from "@/lib/restructuring/crisis/dashboard";
 import { RANKS } from "@/lib/restructuring/crisis/model";
 import { RESTRUCTURING_VIEWS as VIEWS } from "@/lib/restructuring/views";
+import { DossierSection, type DossierActions } from "./DossierSection";
 import { ChartGuard, PanelHead, ReadDetails, Tile } from "../studio-rh/masse-salariale/components";
 
-type Props = DashboardContext;
+type Props = DashboardContext & { dossierActions?: DossierActions };
 const LEVEL_LABEL = { fort: "Avertissement fort", avertissement: "Avertissement", information: "Information" } as const;
 const ratioText = (hundredths: number) => (hundredths / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -136,6 +138,7 @@ export function DashboardView(p: Props) {
     <Creditors p={p} />
     <Assets p={p} />
     <Alerts p={p} />
+    <DossierSection p={p} actions={p.dossierActions} />
   </div>;
 }
 

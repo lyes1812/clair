@@ -59,6 +59,8 @@ export default async function DossierPage({ params, searchParams }: { params: Pr
   const back = `/e/${slug}/studio-restructuring?${new URLSearchParams({ vue: "dashboard", ...(ctx.exercise ? { exercice: ctx.exercise.filename } : {}), ...(ctx.asOf ? { date: ctx.asOf } : {}) })}`;
   const sum = get("Synthèse");
   const creditors = get("Premiers créanciers");
+  const notes = get("Notes");
+  const pieces = get("Pièces à joindre");
   return <article className="dossier" data-testid="cap13-dossier" data-version={version.number}>
     <div className="dossier-screen-only dossier-actions"><a className="btn" href={back}>Retour au tableau de bord</a><PrintDossier /></div>
     <header className="dossier-cover">
@@ -75,6 +77,10 @@ export default async function DossierPage({ params, searchParams }: { params: Pr
     {sum ? <Sheet sheet={sum} title="Synthèse" testid="dossier-synthese" /> : null}
     {creditors ? <Sheet sheet={creditors} title="Dix premiers créanciers" testid="dossier-creditors" /> : null}
     {ctx.alerts.length ? <section className="dossier-section" data-testid="dossier-alerts"><h3>Alertes</h3><ul>{ctx.alerts.map((a, i) => <li key={i}><strong>{a.source}</strong> : {a.text}</li>)}</ul></section> : null}
+    {notes ? <section className="dossier-section dossier-notes" data-testid="dossier-notes"><h2>Notes</h2>
+      {notes.rows.map((r, i) => <div key={i}>{r[0] !== notes.rows[i - 1]?.[0] ? <><h3>{String(r[0])}</h3><p className="dossier-note">{String(r[3])}</p></> : null}<h4>{String(r[1])}</h4>{String(r[2]).split(/\n{2,}/).map((para, j) => <p key={j}>{para}</p>)}</div>)}
+      <p className="dossier-note">{notes.note}</p></section> : null}
+    {pieces ? <Sheet sheet={pieces} title={`Pièces à joindre · ${spec.filters.find((f) => f.label === "Procédure visée")?.value ?? ""}`} testid="dossier-pieces" /> : null}
     <h2 className="dossier-annexes">Annexes chiffrées</h2>
     {annexes.map(([sheet, title, wide], i) => sheet ? <Sheet key={title} sheet={sheet} title={title} wide={wide} testid={`dossier-annexe-${i + 1}`} /> : null)}
     <footer className="dossier-foot">{CONFIDENTIAL} · v{version.number} · {version.fingerprint.slice(0, 16)}… · Les chiffres sont ceux du classeur Excel de la même version, au centime. Le plan est une projection à partir d’hypothèses saisies ; il ne constate pas un état de cessation des paiements.</footer>

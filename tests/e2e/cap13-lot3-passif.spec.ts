@@ -180,4 +180,34 @@ test("Cap 13 lot L3 : passif par créance, rapprochement balance âgée ↔ FEC 
   await page.pdf({ path: `${CAPTURES}/cap13-l7-dossier.pdf`, format: "A4", printBackground: true, preferCSSPageSize: true });
   await page.goto(`/e/${slug}/membres`);
   await expect(page.getByTestId("event-list")).toContainText("Édition du dossier de crise Cap 13");
+  // Lot L7b : procédure visée, note rédigée par le modèle (faux serveur Mistral local, E2E_MISTRAL_STUB=1), pièces à joindre.
+  await page.goto(`/e/${slug}/studio-restructuring?vue=dashboard&date=2026-10-31`);
+  const dossier = page.getByTestId("dashboard-dossier");
+  await dossier.locator("#dossier-procedure-select").selectOption("conciliation");
+  await page.getByTestId("dossier-procedure").getByRole("button", { name: "Enregistrer" }).click();
+  await expect(page.getByTestId("dossier-pieces").locator('tr[data-piece="creances"]')).toHaveAttribute("data-status", "produite", slow);
+  await page.getByTestId("dossier-pieces").locator('select[name="piece-siren"]').selectOption("fournie");
+  await page.getByTestId("dossier-pieces-form").getByRole("button", { name: "Enregistrer les pièces" }).click();
+  await expect(page.getByTestId("dossier-pieces").locator('tr[data-piece="siren"]')).toHaveAttribute("data-status", "fournie", slow);
+  await expect(page.getByTestId("dossier-pieces").locator('select[name="piece-siren"]')).toHaveValue("fournie");
+  await expect(dossier.locator("#dossier-procedure-select")).toHaveValue("conciliation");
+  if (process.env.E2E_MISTRAL_STUB) {
+    await page.getByTestId("dossier-note-synthese-draft").getByRole("button", { name: "Rédiger avec l’IA" }).click();
+    const note = page.getByTestId("dossier-note-synthese");
+    await expect(note).toContainText("Rédigée par Mistral (mistral-stub)", slow);
+    expect((await note.locator(".dossier-note-text").innerText()).replace(/\s/g, " ")).toContain("point bas à -35 100,00 € en semaine 5");
+    expect((await note.locator(".dossier-note-text").innerText()).replace(/\s/g, " ")).toContain("échu s’élève à 3 000,00 €");
+    await dossier.screenshot({ path: `${CAPTURES}/cap13-l7b-notes.png` });
+    await page.goto(pdfHref!);
+    await expect(page.getByTestId("dossier-notes")).toContainText("Le passif exigible échu", slow);
+    expect((await page.getByTestId("dossier-notes").innerText()).replace(/\s/g, " ")).toContain("3 000,00 €");
+    await expect(page.getByTestId("dossier-pieces").locator('tr[data-row="1°"]')).toContainText("Fournie");
+    await expect(page.getByTestId("dossier-pieces").locator('tr[data-row="2°"]')).toContainText("Produite par Clair");
+    await page.screenshot({ path: `${CAPTURES}/cap13-l7b-dossier.png`, fullPage: true });
+    await page.emulateMedia({ media: "print" });
+    await page.pdf({ path: `${CAPTURES}/cap13-l7b-dossier.pdf`, format: "A4", printBackground: true, preferCSSPageSize: true });
+    await page.emulateMedia({ media: "screen" });
+    await page.goto(`/e/${slug}/membres`);
+    await expect(page.getByTestId("event-list")).toContainText("Appel au modèle d’IA");
+  }
 });
