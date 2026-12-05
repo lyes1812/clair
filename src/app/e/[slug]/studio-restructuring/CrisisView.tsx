@@ -41,14 +41,14 @@ function Filters({ p }: { p: Props }) {
   if (!p.exercise) return null;
   return <form method="get" className="filters bar restructuring-filters" data-testid="crisis-filters" aria-label="Exercice et date d’arrêté">
     <input type="hidden" name="vue" value="crisis" />
-    <div className="field-row"><label htmlFor="crisis-exercise">Exercice (FEC appliqué)</label><select id="crisis-exercise" name="exercice" className="select" defaultValue={p.exercise.filename}>{p.exercises.map((e) => <option key={e.filename} value={e.filename}>{formatDate(e.firstDate)} → {formatDate(e.lastDate)} · {e.filename}</option>)}</select></div>
+    <div className="field-row"><label htmlFor="crisis-exercise">Exercice lu (FEC ou Pennylane)</label><select id="crisis-exercise" name="exercice" className="select" defaultValue={p.exercise.filename}>{p.exercises.map((e) => <option key={e.filename} value={e.filename}>{formatDate(e.firstDate)} → {formatDate(e.lastDate)} · {e.filename}</option>)}</select></div>
     <div className="field-row"><label htmlFor="crisis-date">Date d’arrêté</label><input id="crisis-date" name="date" type="date" className="input" min={p.exercise.firstDate} max={p.exercise.lastDate} defaultValue={p.asOf ?? p.exercise.lastDate} /></div>
     <button type="submit" className="btn primary">Afficher</button>
   </form>;
 }
 
 function Reading({ p }: { p: Props }) {
-  return <div className="ms-read restructuring-read"><p className="source-badge"><span>Source :</span><strong>FEC appliqué dans Données</strong>{p.exercise && p.asOf ? <span>— exercice du {formatDate(p.exercise.firstDate)} au {formatDate(p.exercise.lastDate)}, arrêté au {formatDate(p.asOf)}</span> : null}</p><ReadDetails>
+  return <div className="ms-read restructuring-read"><p className="source-badge"><span>Source :</span><strong>{p.ledger.label}</strong>{p.exercise && p.asOf ? <span>— exercice du {formatDate(p.exercise.firstDate)} au {formatDate(p.exercise.lastDate)}, arrêté au {formatDate(p.asOf)}</span> : null}</p><ReadDetails>
     <p>Chaque montant est le solde d’un compte, ou d’un compte auxiliaire, calculé sur les écritures de l’exercice jusqu’à la date d’arrêté, à-nouveaux compris. Un seul exercice est lu à la fois.</p>
     <p><strong>Disponibilités</strong> : soldes débiteurs des comptes de banque, d’établissements financiers et de caisse (51 hors 519, 53, 54). Un compte de trésorerie créditeur est un découvert, classé en dette bancaire.</p>
     <p><strong>Dettes comptabilisées</strong> : soldes créditeurs par nature — {DEBT_NATURES.map((n) => `${n.label.toLowerCase()} (${n.accounts})`).join(" ; ")}. Les soldes débiteurs de ces comptes (acomptes, avances, crédits de TVA) sont affichés à part et ne sont jamais déduits.</p>

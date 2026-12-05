@@ -96,8 +96,8 @@ describe("Cap 13 L0 : isolation par société dans un espace", () => {
 
   it("la société B ne lit pas les écritures de A, même en forçant l'identifiant de lecture", async () => {
     await inB(async () => {
-      expect(await readCrisisLines(W, fecSync, fecName, "2025-09-30")).toEqual([]);
-      expect(await readSupplierLines(W, fecSync, fecName, "2025-09-30")).toEqual([]);
+      expect(await readCrisisLines(W, { kind: "fec", syncId: fecSync, filename: fecName }, "2025-09-30")).toEqual([]);
+      expect(await readSupplierLines(W, { kind: "fec", syncId: fecSync, filename: fecName }, "2025-09-30")).toEqual([]);
     });
   });
 
@@ -119,7 +119,7 @@ describe("Cap 13 L0 : isolation par société dans un espace", () => {
     await withCompanyScope(OTHER, otherCompany, async () => {
       expect(await readBankLedger(OTHER)).toEqual([]);
       expect(await readAgedBalance(OTHER)).toBeNull();
-      expect(await readCrisisLines(OTHER, fecSync, fecName, "2025-09-30")).toEqual([]);
+      expect(await readCrisisLines(OTHER, { kind: "fec", syncId: fecSync, filename: fecName }, "2025-09-30")).toEqual([]);
       expect(await getCashPlan(OTHER)).toEqual(emptyCashPlan());
     });
     await expect(withCompanyScope(OTHER, A, () => getCashPlan(OTHER))).rejects.toBeInstanceOf(CompanySelectionError);

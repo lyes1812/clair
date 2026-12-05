@@ -2,6 +2,7 @@ import { toCents } from "@/lib/money";
 import { type FetchLike, ProviderError, requestJson, withRateLimitRetry, defaultSleep } from "../http";
 import { isIsoDate, isMonth, monthBounds } from "../months";
 import type { CollectionOutcome, ProviderReadResult, SourceRecordInput } from "../types";
+import { readPennylaneLedger } from "./ledger";
 
 // Client Pennylane External API v2, lecture seule. Formats repris du lecteur Codex
 // (pennylane.readme.io : getme, getledgeraccounts, getledgerentrylines, rate-limiting-1).
@@ -17,21 +18,21 @@ export const LINE_SCOPE = /^(?:[67]|421|431|437)/;
 const PERSONAL_ACCOUNTS = /^(?:421|431|437)/;
 
 type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
-function fail(where: string): never {
+export const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
+export function fail(where: string): never {
   throw new ProviderError("invalid_response", where);
 }
-function positiveId(v: unknown, where: string): number {
+export function positiveId(v: unknown, where: string): number {
   if (typeof v !== "number" || !Number.isSafeInteger(v) || v <= 0) fail(where);
   return v;
 }
-function text(v: unknown, where: string, max = 8192): string | null {
+export function text(v: unknown, where: string, max = 8192): string | null {
   if (v === null || v === undefined) return null;
   if (typeof v !== "string" || v.length > max || /[\u0000-\u0008\u000b-\u001f\u007f]/.test(v)) fail(where);
   return v;
 }
 // Montants Pennylane : chaînes décimales (« 123.45 »), converties exactement en centimes.
-function decimal(v: unknown, where: string): number {
+export function decimal(v: unknown, where: string): number {
   if (typeof v !== "string" || !/^-?\d+(?:\.\d{1,2})?$/.test(v)) fail(where);
   const cents = toCents(v);
   if (cents === null) fail(where);
@@ -76,7 +77,8 @@ export function createPennylaneClient(apiKey: string, companyId: string | null, 
     return { companyId: id, companyName: name };
   }
 
-  async function paginate(path: string, limit: number, params: Record<string, string>) {
+  /** Liste paginée par curseur. `unkeyed` : éléments sans identifiant (balance générale), non dédoublonnés. */
+  async function paginate(path: string, limit: number, params: Record<string, string>, opts: { unkeyed?: boolean } = {}) {
     const items: Obj[] = [];
     const seen = new Set<number>();
     const cursors = new Set<string>();
@@ -92,9 +94,11 @@ export function createPennylaneClient(apiKey: string, companyId: string | null, 
       for (const row of rows) {
         if (!isObj(row)) fail(`${path}: élément`);
         if (row.company_id !== undefined && row.company_id !== null && companyId !== null && String(row.company_id) !== companyId) fail(`${path}: autre société`);
-        const id = positiveId(row.id, `${path}.id`);
-        if (seen.has(id)) fail(`${path}: identifiant en double`);
-        seen.add(id);
+        if (!opts.unkeyed) {
+          const id = positiveId(row.id, `${path}.id`);
+          if (seen.has(id)) fail(`${path}: identifiant en double`);
+          seen.add(id);
+        }
         items.push(row);
       }
       if (next === null) break;
@@ -112,7 +116,7 @@ export function createPennylaneClient(apiKey: string, companyId: string | null, 
 
 export type PennylaneClient = ReturnType<typeof createPennylaneClient>;
 
-export async function readPennylane(client: PennylaneClient, months: string[]): Promise<ProviderReadResult & { company: { id: string; name: string; identificationNumber: null }; scopes: string[] }> {
+export async function readPennylane(client: PennylaneClient, months: string[], opts: { ledgerToday?: string } = {}): Promise<ProviderReadResult & { company: { id: string; name: string; identificationNumber: null }; scopes: string[] }> {
   if (!months.every(isMonth)) throw new ProviderError("invalid_response", "périmètre de mois");
   const identity = await client.me();
   const records: SourceRecordInput[] = [
@@ -183,5 +187,12 @@ export async function readPennylane(client: PennylaneClient, months: string[]): 
   }
   collections.push({ collection: "ledger_lines", status: "read", count: lineCount });
   if (scoped.length === 0) warnings.push("Aucun compte des classes 6 et 7 ni 421, 431, 437 dans le plan comptable.");
+  // Cap 13 (lot L9) : comptes de bilan de l'exercice en cours, balance et à-nouveaux. Un échec n'empêche pas la lecture ci-dessus.
+  if (opts.ledgerToday) {
+    const ledger = await readPennylaneLedger(client, accounts, opts.ledgerToday);
+    records.push(...ledger.records);
+    collections.push(...ledger.collections);
+    warnings.push(...ledger.warnings);
+  }
   return { records, collections, warnings, company: { id: identity.companyId, name: identity.companyName, identificationNumber: null }, scopes: [] };
 }

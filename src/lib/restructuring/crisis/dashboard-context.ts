@@ -27,12 +27,15 @@ export async function loadDashboardContext(slug: string, query: CrisisQuery) {
 
   let fecChecks: FecCheck[] | null = null;
   let fecReason: string | null = null;
-  if (cash.exercise) {
+  if (cash.ledger.kind === "pennylane") {
+    // Lot L9 : contrôles de la lecture Pennylane (P01, P02) ; F01 à F09 portent sur un fichier FEC.
+    fecChecks = cash.ledger.checks;
+  } else if (cash.exercise) {
     const exercise = (await fecCoverage(workspace.id)).find((e) => !e.pending && e.filename === cash.exercise!.filename);
     const report = exercise ? (await exerciseReports(workspace.id, [exercise]))[0] : null;
     fecChecks = report?.checks ?? null;
     fecReason = report?.reason ?? null;
-  } else fecReason = "Aucun FEC appliqué dans Données : aucun contrôle F01 à F09.";
+  } else fecReason = "Aucun FEC appliqué dans Données ni lecture Pennylane des comptes de bilan : aucun contrôle.";
   const alerts = dashboardAlerts({
     fecChecks, fecReason, bankAccounts: cash.bankAccounts, claims: cash.claims,
     uncategorized: cash.categorizationStats?.none ?? null, toReview: cash.categorizationStats?.review ?? null,

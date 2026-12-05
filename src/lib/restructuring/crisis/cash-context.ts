@@ -55,8 +55,8 @@ export async function loadCashContext(slug: string, query: CrisisQuery) {
   const toPlan: ToPlan[] = position.kind === "value"
     ? position.natures.filter((n) => n.id !== "suppliers" && n.debt.cents !== null && n.debt.cents > 0).map((n) => ({ label: n.label, cents: n.debt.cents!, category: CATEGORY_OF[n.id] }))
     : [];
-  let openItems: OpenItems = { kind: "nd", reason: "Aucun FEC appliqué : pas de facture à proposer." };
-  if (crisis.source && crisis.asOf) openItems = openSupplierItems(await readSupplierLines(workspace.id, crisis.source.syncId, crisis.source.filename, crisis.asOf), crisis.asOf);
+  let openItems: OpenItems = { kind: "nd", reason: "Aucune écriture comptable lue (FEC ou Pennylane) : pas de facture à proposer." };
+  if (crisis.source && crisis.asOf) openItems = openSupplierItems(await readSupplierLines(workspace.id, crisis.source, crisis.asOf), crisis.asOf);
   const suppliers = position.kind === "value" ? position.natures.find((n) => n.id === "suppliers") ?? null : null;
   const supplierNet = suppliers && suppliers.debt.cents !== null && suppliers.debitBalances.cents !== null ? suppliers.debt.cents - suppliers.debitBalances.cents : null;
 

@@ -332,7 +332,7 @@ export function occurrences(flow: CashFlow, after: string, upTo: string): string
 }
 
 export type PlanStart = CashStart & { source: "fec" | "releve" | "saisi" };
-export const START_SOURCE_LABELS: Record<PlanStart["source"], string> = { saisi: "Solde bancaire saisi", releve: "Soldes de clôture des relevés bancaires", fec: "Soldes bancaires nets du FEC" };
+export const START_SOURCE_LABELS: Record<PlanStart["source"], string> = { saisi: "Solde bancaire saisi", releve: "Soldes de clôture des relevés bancaires", fec: "Soldes bancaires nets des écritures lues (FEC ou Pennylane)" };
 /** `measureId` : le montant vient d'une mesure de scénario, appliquée à la ligne `flowId` quand elle en vise une. */
 export type Contribution = { flowId: string | null; measureId: string | null; label: string; date: string; cents: number };
 export type RowCategory = FlowCategoryId | "exceptional";

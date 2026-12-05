@@ -42,7 +42,7 @@ const planHref = (p: Props, label: string, cents: number, category: FlowCategory
 
 function Reading({ p }: { p: Props }) {
   const start = p.plan.kind === "value" ? p.plan.start : null;
-  return <div className="ms-read restructuring-read"><p className="source-badge"><span>Source :</span><strong>{start?.source === "saisi" ? "Solde bancaire saisi" : start?.source === "releve" ? "Relevés bancaires appliqués dans Données" : "FEC appliqué dans Données"}, flux saisis dans Clair{activeSources(p).length ? ` et lignes calculées (${activeSources(p).map((g) => g.short).join(", ")})` : ""}</strong>{start ? <span>— départ au {formatDate(start.date)}</span> : null}</p><ReadDetails>
+  return <div className="ms-read restructuring-read"><p className="source-badge"><span>Source :</span><strong>{start?.source === "saisi" ? "Solde bancaire saisi" : start?.source === "releve" ? "Relevés bancaires appliqués dans Données" : p.ledger.label}, flux saisis dans Clair{activeSources(p).length ? ` et lignes calculées (${activeSources(p).map((g) => g.short).join(", ")})` : ""}</strong>{start ? <span>— départ au {formatDate(start.date)}</span> : null}</p><ReadDetails>
     <p><strong>Solde de départ</strong> : le solde bancaire que tu saisis avec sa date ; à défaut, la somme des derniers soldes de clôture des relevés bancaires appliqués dans Données, à la date la plus récente (n.d. si un compte n’a pas de solde à moins de 3 jours de cette date) ; à défaut, les soldes nets des comptes de banque et de caisse à la date d’arrêté du FEC (51 hors 519, 53, 54, découverts compris).</p>
     <p><strong>Semaines</strong> : {WEEK_COUNT} semaines calendaires, du lundi au dimanche ; la première est celle de la date de départ. Seuls les flux datés après la date de départ comptent : le solde de départ contient déjà les mouvements antérieurs.</p>
     <p><strong>Flux</strong> : chaque montant est une ligne saisie dans Clair, avec sa date, ou une ligne calculée d’une source que tu as ajoutée au plan. Un flux mensuel revient le même jour du mois, ramené au dernier jour quand le mois est plus court. Clair ne déduit aucune échéance du FEC.</p>
@@ -58,8 +58,8 @@ function Filters({ p }: { p: Props }) {
   return <form method="get" className="filters bar restructuring-filters" data-testid="cash-filters" aria-label="Exercice et date d’arrêté du FEC">
     <input type="hidden" name="vue" value="cash" />
     {p.scenarioPlan?.kind === "value" ? <input type="hidden" name="scenario" value={p.scenarioPlan.scenario.id} /> : null}
-    <div className="field-row"><label htmlFor="cash-exercise">Exercice (FEC appliqué)</label><select id="cash-exercise" name="exercice" className="select" defaultValue={p.exercise.filename}>{p.exercises.map((e) => <option key={e.filename} value={e.filename}>{formatDate(e.firstDate)} → {formatDate(e.lastDate)} · {e.filename}</option>)}</select></div>
-    <div className="field-row"><label htmlFor="cash-date">Date d’arrêté du FEC</label><input id="cash-date" name="date" type="date" className="input" min={p.exercise.firstDate} max={p.exercise.lastDate} defaultValue={p.asOf ?? p.exercise.lastDate} /></div>
+    <div className="field-row"><label htmlFor="cash-exercise">Exercice lu (FEC ou Pennylane)</label><select id="cash-exercise" name="exercice" className="select" defaultValue={p.exercise.filename}>{p.exercises.map((e) => <option key={e.filename} value={e.filename}>{formatDate(e.firstDate)} → {formatDate(e.lastDate)} · {e.filename}</option>)}</select></div>
+    <div className="field-row"><label htmlFor="cash-date">Date d’arrêté</label><input id="cash-date" name="date" type="date" className="input" min={p.exercise.firstDate} max={p.exercise.lastDate} defaultValue={p.asOf ?? p.exercise.lastDate} /></div>
     <button type="submit" className="btn primary">Afficher</button>
   </form>;
 }

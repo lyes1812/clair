@@ -4,6 +4,10 @@ import { withWorkspace } from "@/db/workspace-scope";
 import { CASH_PLAN_KEY, emptyCashPlan, parseCashPlan, type CashPlanSettings, type SupplierLine } from "./cashplan";
 import type { CrisisLine } from "./model";
 
+/** Écritures lues par Cap 13 : un exercice d'un FEC appliqué, ou la lecture Pennylane des comptes de bilan (lot L9). */
+export type LedgerSource = { kind: "fec" | "pennylane"; syncId: string; filename: string };
+const collectionOf = (source: LedgerSource) => (source.kind === "fec" ? "ledger_lines" : "bs_lines");
+
 const cents = (value: unknown): number | null => typeof value === "number" && Number.isSafeInteger(value) ? value : null;
 const text = (value: unknown): string | null => typeof value === "string" && value !== "" ? value : null;
 
@@ -11,11 +15,11 @@ const text = (value: unknown): string | null => typeof value === "string" && val
  * Écritures de bilan (comptes 16, 17, 4 et 5) d'un fichier FEC appliqué, jusqu'à la date d'arrêté incluse.
  * Un seul exercice est lu : additionner deux exercices compterait deux fois les à-nouveaux.
  */
-export async function readCrisisLines(workspaceId: string, syncId: string, filename: string, asOf: string): Promise<CrisisLine[]> {
+export async function readCrisisLines(workspaceId: string, source: LedgerSource, asOf: string): Promise<CrisisLine[]> {
   const rows = await withWorkspace(workspaceId, (tx) =>
     tx.select({ data: sourceRecord.data }).from(sourceRecord).where(and(
-      eq(sourceRecord.syncId, syncId), eq(sourceRecord.collection, "ledger_lines"),
-      sql`${sourceRecord.data}->>'filename' = ${filename}`,
+      eq(sourceRecord.syncId, source.syncId), eq(sourceRecord.collection, collectionOf(source)),
+      sql`${sourceRecord.data}->>'filename' = ${source.filename}`,
       sql`${sourceRecord.data}->>'accountId' ~ '^(1[67]|4|5)'`,
       sql`${sourceRecord.data}->>'operationDate' <= ${asOf}`,
     )),
@@ -30,11 +34,11 @@ export async function readCrisisLines(workspaceId: string, syncId: string, filen
 }
 
 /** Écritures des comptes fournisseurs (40) d'un FEC appliqué jusqu'à une date, avec leur lettrage tel qu'il a été lu. */
-export async function readSupplierLines(workspaceId: string, syncId: string, filename: string, asOf: string): Promise<SupplierLine[]> {
+export async function readSupplierLines(workspaceId: string, source: LedgerSource, asOf: string): Promise<SupplierLine[]> {
   const rows = await withWorkspace(workspaceId, (tx) =>
     tx.select({ data: sourceRecord.data }).from(sourceRecord).where(and(
-      eq(sourceRecord.syncId, syncId), eq(sourceRecord.collection, "ledger_lines"),
-      sql`${sourceRecord.data}->>'filename' = ${filename}`,
+      eq(sourceRecord.syncId, source.syncId), eq(sourceRecord.collection, collectionOf(source)),
+      sql`${sourceRecord.data}->>'filename' = ${source.filename}`,
       sql`${sourceRecord.data}->>'accountId' ~ '^40'`,
       sql`${sourceRecord.data}->>'operationDate' <= ${asOf}`,
     )),
