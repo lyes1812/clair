@@ -8,6 +8,9 @@ import { FinanceError } from "@/lib/finance/plans";
 import { getFinanceSettings, saveFinanceSettings } from "@/lib/finance/store";
 import type { FinanceFormState } from "@/lib/finance/types";
 import { requireWorkspace } from "@/lib/workspace";
+import { salesRulesFromForm, SalesRulesError } from "@/lib/sales/revenue";
+import { saveSalesRules } from "@/lib/sales/rules-store";
+import { readSalesInvoices } from "@/lib/sales/store";
 
 const path = (slug: string) => `/e/${slug}/studio-finance`;
 const failure = (e: unknown): FinanceFormState => ({ error: e instanceof FinanceError ? e.message : "Enregistrement impossible. Réessayez après avoir rechargé la page." });
@@ -53,4 +56,20 @@ export async function saveMappingsAction(slug: string, _previous: FinanceFormSta
   } catch (e) { return failure(e); }
   revalidatePath(path(slug));
   return { ok: "Correspondances enregistrées pour cet espace. Les écritures sources restent intactes." };
+}
+
+// Correspondances du chiffre d'affaires (lignes d'activité, volume, France / export) : réservées aux administrateurs,
+// vérifiées contre les colonnes du fichier de factures en vigueur.
+export async function saveSalesRulesAction(slug: string, _previous: FinanceFormState, form: FormData): Promise<FinanceFormState> {
+  const { session, workspace } = await requireWorkspace(slug, "admin");
+  try {
+    const ledger = await readSalesInvoices(workspace.id);
+    if (!ledger) return { error: "Aucun fichier de factures appliqué : dépose-le d'abord dans Données › Factures clients." };
+    const rules = salesRulesFromForm(form, ledger.summary.profile?.attributes ?? []);
+    await saveSalesRules(workspace.id, rules, session.user.id);
+  } catch (e) {
+    return { error: e instanceof SalesRulesError ? e.message : "Enregistrement impossible. Réessayez après avoir rechargé la page." };
+  }
+  revalidatePath(path(slug));
+  return { ok: "Correspondances du chiffre d'affaires enregistrées pour cet espace. Les factures restent telles que lues." };
 }

@@ -10,6 +10,8 @@ import { fecCoverage, listFecFiles } from "@/lib/fec/import";
 import { listBankFiles } from "@/lib/bank/import";
 import { listAgedFiles } from "@/lib/aged/import";
 import { readAgedBalance } from "@/lib/aged/store";
+import { listSalesFiles } from "@/lib/sales/import";
+import { readSalesInvoices } from "@/lib/sales/store";
 import { readBankLedger } from "@/lib/bank/store";
 import { formatDate } from "@/lib/dates";
 import { resolveSource, SOURCE_MODE_LABELS, type SourceDomain, type SourceMode, type SourceResolution } from "@/lib/sources";
@@ -53,6 +55,7 @@ export default async function DonneesPage({ params }: { params: Promise<{ slug: 
   ]);
   const [bankFiles, bankLast, bankLedger] = await Promise.all([listBankFiles(workspace.id), lastSync(workspace.id, "bank"), readBankLedger(workspace.id)]);
   const [agedFiles, agedLast, agedBalance] = await Promise.all([listAgedFiles(workspace.id), lastSync(workspace.id, "aged"), readAgedBalance(workspace.id)]);
+  const [salesFiles, salesLast, salesLedger] = await Promise.all([listSalesFiles(workspace.id), lastSync(workspace.id, "sales"), readSalesInvoices(workspace.id)]);
   const complete = coverage.filter((c) => c.status === "complete").length;
   const [rhSource, accountingSource] = await Promise.all([resolveSource(workspace.id, "rh"), resolveSource(workspace.id, "accounting")]);
   const isAdmin = workspace.role === "admin";
@@ -240,6 +243,29 @@ export default async function DonneesPage({ params }: { params: Promise<{ slug: 
     </section>
   );
 
+  const salesCard = (
+    <section className="panel dn-card" data-testid="source-sales">
+      <div className="dn-card-head">
+        <span className="dn-source-icon"><Files size={21} strokeWidth={1.7} aria-hidden="true" /></span>
+        <div>
+          <h3>Factures clients <span className="tag">Fichier</span></h3>
+        </div>
+      </div>
+      <p className="desc dn-card-summary">Export de facturation (CSV ou XLSX), une ligne par facture : chiffre d'affaires facturé du Studio Finance.</p>
+      <dl className="facts dn-facts">
+        <div><dt>Fichiers conservés</dt><dd data-testid="sales-files-count">{salesFiles.length === 0 ? "aucun" : salesFiles.length}</dd></div>
+        <div><dt>Dernier dépôt</dt><dd>{lastDeposit(salesLast)}</dd></div>
+        <div>
+          <dt>Factures en vigueur</dt>
+          <dd data-testid="sales-coverage-summary">
+            {salesLedger && salesLedger.summary.firstDate && salesLedger.summary.lastDate ? `${salesLedger.invoices.length} facture(s) · ${formatDate(salesLedger.summary.firstDate)} → ${formatDate(salesLedger.summary.lastDate)}` : <span className="nd">n.d. — aucun fichier appliqué</span>}
+          </dd>
+        </div>
+      </dl>
+      {cardFoot(primaryAction("files", { connected: true, isAdmin, canWrite }), `/e/${slug}/donnees/sales`, "les factures clients")}
+    </section>
+  );
+
   const fecCard = (
     <section className="panel dn-card" data-testid="source-fec" data-chosen={accountingSource.chosen === "fec" ? "true" : undefined}>
       <div className="dn-card-head">
@@ -323,6 +349,7 @@ export default async function DonneesPage({ params }: { params: Promise<{ slug: 
           {apiCard(byId.pennylane, accountingSource.chosen === "pennylane")}
           {fecCard}
           {agedCard}
+          {salesCard}
         </div>
       </section>
 

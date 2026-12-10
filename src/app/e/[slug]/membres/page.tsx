@@ -27,6 +27,7 @@ const EVENT_LABELS = {
   "fec.uploaded": "Fichiers FEC déposés",
   "bank.uploaded": "Relevés bancaires déposés",
   "aged.uploaded": "Balance âgée déposée",
+  "sales.uploaded": "Factures clients déposées",
   "ia.called": "Appel au modèle d’IA",
   "cap13.exported": "Édition du dossier de crise Cap 13",
   "bank.categorized": "Catégories de flux modifiées",

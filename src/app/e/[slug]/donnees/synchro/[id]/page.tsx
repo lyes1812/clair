@@ -20,7 +20,10 @@ import type { AgedSyncSummary } from "@/lib/aged/import";
 import { readAgedBalance } from "@/lib/aged/store";
 import { AGED_FIELD_LABELS, type AgedField } from "@/lib/aged/parser";
 import { AgedTable } from "../../aged/AgedTable";
+import type { SalesSyncSummary } from "@/lib/sales/import";
+import { readSalesInvoices } from "@/lib/sales/store";
 import { formatEuros } from "@/lib/money";
+import { SalesAnomalies, SalesProfileLine, SalesTable } from "../../sales/SalesTable";
 import { hasAtLeast } from "@/lib/roles";
 import { requireWorkspace } from "@/lib/workspace";
 import { DecisionButtons } from "../../Forms";
@@ -28,7 +31,7 @@ import { PageHead, Pill, syncTone } from "../../ui";
 
 export const dynamic = "force-dynamic";
 
-const ORDER = ["company", "accounts", "collaborators", "contracts", "worked_time", "absences", "payroll_status", "ledger_lines", "bank_accounts", "bank_statements", "bank_movements", "aged_invoices"];
+const ORDER = ["company", "accounts", "collaborators", "contracts", "worked_time", "absences", "payroll_status", "ledger_lines", "bank_accounts", "bank_statements", "bank_movements", "aged_invoices", "sales_invoices"];
 const nd = (v: unknown) => (v === null || v === undefined || v === "" ? "n.d." : String(v));
 
 export default async function SyncPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
@@ -56,7 +59,9 @@ export default async function SyncPage({ params }: { params: Promise<{ slug: str
   const fec = sync.provider === "fec" ? (summary as FecSyncSummary) : null;
   const bank = sync.provider === "bank" ? (summary as BankSyncSummary) : null;
   const aged = sync.provider === "aged" ? (summary as AgedSyncSummary) : null;
-  const uploaded = dsn ?? fec ?? bank ?? aged;
+  const sales = sync.provider === "sales" ? (summary as SalesSyncSummary) : null;
+  const uploaded = dsn ?? fec ?? bank ?? aged ?? sales;
+  const salesLedger = sales && (status === "preview" || status === "applied") ? await readSalesInvoices(workspace.id, id) : null;
   const agedBalance = aged && (status === "preview" || status === "applied") ? await readAgedBalance(workspace.id, id) : null;
   const bankLedger = bank && (status === "preview" || status === "applied") ? await readBankLedger(workspace.id, status === "preview" ? id : undefined) : null;
   const coverage = dsn && (status === "preview" || status === "applied") ? await dsnCoverage(workspace.id, status === "preview" ? id : undefined) : null;
@@ -149,6 +154,20 @@ export default async function SyncPage({ params }: { params: Promise<{ slug: str
             <>
               <h3>Balance arrêtée au {agedBalance.asOf.split("-").reverse().join("/")}{status === "preview" && aged?.replaces?.length ? " · remplacera la balance en vigueur à l'application" : ""}</h3>
               <AgedTable invoices={agedBalance.invoices} asOf={agedBalance.asOf} testid="aged-preview" />
+            </>
+          )}
+          {sales?.profile && (
+            <>
+              <h3>Colonnes reconnues</h3>
+              <SalesProfileLine profile={sales.profile} />
+              <h3>Contrôles</h3>
+              <SalesAnomalies anomalies={sales.anomalies} count={sales.anomalyCount} />
+            </>
+          )}
+          {salesLedger && (
+            <>
+              <h3>{salesLedger.invoices.length} facture(s) · CA HT {formatEuros(sales!.htCents)}{status === "preview" && sales?.replaces?.length ? " · remplacera le fichier en vigueur à l'application" : ""}</h3>
+              <SalesTable invoices={salesLedger.invoices.slice(0, 50)} attributes={sales!.profile?.attributes ?? []} total={salesLedger.invoices.length} testid="sales-preview" />
             </>
           )}
           {bank && bank.statements.length > 0 && (

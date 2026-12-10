@@ -8,7 +8,10 @@ import { buildActuals } from "./actuals";
 import { buildFinanceProjection } from "./plans";
 import { getFinanceSettings } from "./store";
 import type { FinancePlan, FinanceRhMonth } from "./types";
-import { FINANCE_VIEWS, type FinanceViewId } from "./view-types";
+import { FINANCE_VIEWS, type FinanceRevenue, type FinanceViewId } from "./view-types";
+import { buildRevenue, distinctValues } from "@/lib/sales/revenue";
+import { getSalesRules } from "@/lib/sales/rules-store";
+import { readSalesInvoices } from "@/lib/sales/store";
 
 export const yearMonths = (year: number) => Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}`);
 export type FinanceQuery = Record<string, string | undefined>;
@@ -19,14 +22,17 @@ export async function loadFinanceContext(slug: string, query: FinanceQuery) {
   const [source, accounting, settings, scenarios] = await Promise.all([
     resolveSource(workspace.id, "accounting"), loadCompta(workspace.id), getFinanceSettings(workspace.id), listScenarios(workspace.id),
   ]);
+  const isRevenue = query.vue === "revenue";
+  const [sales, salesRules] = isRevenue ? await Promise.all([readSalesInvoices(workspace.id), getSalesRules(workspace.id)]) : [null, null];
+  const salesYears = sales ? sales.invoices.map((i) => Number(i.date.slice(0, 4))) : [];
   const years = [...new Set([...accounting.months, ...Object.keys(accounting.nd)].map((m) => Number(m.slice(0, 4)))
-    .concat(settings.plans.map((p) => p.year)).filter((y) => Number.isInteger(y) && y >= 2000 && y <= 2100))].sort((a, b) => b - a);
+    .concat(settings.plans.map((p) => p.year)).concat(salesYears).filter((y) => Number.isInteger(y) && y >= 2000 && y <= 2100))].sort((a, b) => b - a);
   const requestedYear = Number(query.annee);
   const year = Number.isInteger(requestedYear) && requestedYear >= 2000 && requestedYear <= 2100 ? requestedYear : years[0] ?? new Date().getFullYear();
   if (!years.includes(year)) years.push(year);
   years.sort((a, b) => b - a);
   const months = yearMonths(year);
-  const knownMonths = accounting.months.filter((m) => m.startsWith(`${year}-`)).sort();
+  const knownMonths = (isRevenue && sales ? [...new Set(sales.invoices.map((i) => i.date.slice(0, 7)))] : accounting.months).filter((m) => m.startsWith(`${year}-`)).sort();
   const validMonth = (s: string | undefined): s is string => Boolean(s && months.includes(s));
   const from = validMonth(query.debut) ? query.debut : months[0];
   const requestedTo = validMonth(query.fin) ? query.fin : knownMonths.at(-1) ?? months[11];
@@ -56,7 +62,25 @@ export async function loadFinanceContext(slug: string, query: FinanceQuery) {
   };
   const projection = selectedPlan ? buildFinanceProjection(actuals, selectedPlan, await rhFor(selectedPlan)) : null;
   const budgetMonths = selectedBudget ? buildFinanceProjection(actuals, selectedBudget, await rhFor(selectedBudget)) : null;
+  const shownMonths = months.filter((m) => m >= from && m <= to);
+  let revenue: FinanceRevenue | null = null;
+  if (isRevenue) {
+    const columns = sales?.summary.profile?.attributes ?? [];
+    const values: Record<string, string[]> = {};
+    if (sales) for (const c of columns) {
+      const d = distinctValues(sales.invoices, c, 51);
+      if (d.length <= 50) values[c] = d.map((x) => x.value);
+    }
+    const s = sales?.summary;
+    revenue = {
+      ledger: sales && s ? { filename: sales.filename, appliedAt: sales.appliedAt?.toISOString() ?? null, invoiceCount: sales.invoices.length, firstDate: s.firstDate, lastDate: s.lastDate, anomalies: s.anomalies, anomalyCount: s.anomalyCount } : null,
+      report: sales ? buildRevenue(sales.invoices, salesRules?.value ?? null, shownMonths) : null,
+      rules: salesRules ? { value: salesRules.value, updatedAt: salesRules.updatedAt.toISOString() } : null,
+      columns, values,
+    };
+  }
   return {
+    revenue,
     slug, workspaceName: workspaceDisplayName(workspace), workspaceId: workspace.id,
     year, years, from, to, view, months: months.filter((m) => m >= from && m <= to), actuals, previous, selectedPlan, projection, selectedBudget, budgetMonths,
     plans, mappings: settings.mappings, revision: settings.revision, source,

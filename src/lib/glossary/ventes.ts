@@ -1,0 +1,58 @@
+import type { GlossaryEntry } from "./types";
+
+// Définitions de l'onglet Studio Finance › Chiffre d'affaires (factures clients déposées dans Données).
+export const VENTES_TERMS = {
+  caFacture: "ca-facture",
+  ligneActivite: "ca-ligne-activite",
+  volume: "ca-volume-affaires",
+  export: "ca-france-export",
+  rapprochement: "ca-rapprochement-comptable",
+} as const;
+
+const FAMILY = "Chiffre d'affaires" as const;
+
+export const GLOSSARY_VENTES: GlossaryEntry[] = [
+  {
+    id: VENTES_TERMS.caFacture,
+    term: "Chiffre d'affaires facturé",
+    family: FAMILY,
+    formula: "CA facturé d'un mois = somme des montants HT des factures datées de ce mois (avoirs négatifs compris)",
+    definition: [
+      "Montant hors taxes des factures clients du fichier en vigueur, rattaché au mois de la date de facture. Ce n'est pas le chiffre d'affaires comptable : il ne tient compte ni des factures à établir, ni des produits constatés d'avance, ni des écritures de clôture.",
+      "TVA et TTC sont les montants du fichier ; s'ils manquent, ils restent n.d.",
+    ].join("\n\n"),
+    see: [VENTES_TERMS.rapprochement],
+  },
+  {
+    id: VENTES_TERMS.ligneActivite,
+    term: "Ligne d'activité (correspondance des factures)",
+    family: FAMILY,
+    definition: [
+      "Correspondance saisie par un administrateur : une ligne d'activité porte un libellé et une à trois conditions « colonne du fichier = valeur ». Les lignes sont lues dans l'ordre ; la première dont toutes les conditions sont vraies classe la facture.",
+      "Aucune correspondance par défaut : sans correspondance enregistrée, la ventilation est n.d. Une facture qu'aucune ligne ne classe apparaît à part, « Sans ligne d'activité », et n'est jamais rangée ailleurs.",
+    ].join("\n\n"),
+  },
+  {
+    id: VENTES_TERMS.volume,
+    term: "Volume d'affaires",
+    family: FAMILY,
+    formula: "Volume d'un mois = somme de la colonne choisie sur les factures des lignes d'activité comptées dans le volume",
+    definition: [
+      "Montant porté par une colonne du fichier choisie par un administrateur (par exemple les fonds collectés), additionné sur les seules lignes d'activité cochées « dans le volume ». Les autres lignes sont affichées à part, hors volume, pour ne pas compter deux fois le même flux (une collecte puis ses remboursements).",
+      "Une cellule vide ou illisible sur une ligne comptée rend le mois n.d., avec le nombre de factures concernées.",
+    ].join("\n\n"),
+  },
+  {
+    id: VENTES_TERMS.export,
+    term: "France et export",
+    family: FAMILY,
+    definition: "Répartition du chiffre d'affaires facturé selon une colonne du fichier choisie par un administrateur (le pays de la facture). Les valeurs listées comme « France » (par exemple FR et les départements d'outre-mer) forment la France ; toute autre valeur renseignée est l'export ; une cellule vide est « Pays non renseigné ».",
+  },
+  {
+    id: VENTES_TERMS.rapprochement,
+    term: "Rapprochement avec la comptabilité",
+    family: FAMILY,
+    formula: "Écart = CA facturé − ligne Chiffre d'affaires du compte de résultat (comptes affectés au chiffre d'affaires dans le Modèle)",
+    definition: "Comparaison mois par mois du chiffre d'affaires facturé et du chiffre d'affaires comptable de la source retenue (Pennylane ou FEC). Rien n'est fusionné : un écart signale une facture à établir, un décalage de date, un avoir ou une écriture de clôture, à expliquer dans la source.",
+  },
+];

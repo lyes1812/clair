@@ -22,7 +22,7 @@ function props(patch: Partial<FinanceViewProps> = {}): FinanceViewProps {
     selectedPlan: plan, projection: null, selectedBudget: plan, budgetMonths: null, plans: [plan], mappings: [], revision: 7,
     source: { domain: "accounting", mode: "files", chosen: "fec", reason: "Fichier fictif appliqué.", apiApplied: false, filesApplied: true, appliedAt: null, modeSetAt: null, modeSetBy: null },
     sourceNotice: "Lecture fictive de deux mois ; une lecture ne prouve pas la clôture comptable.", rhOptions: [{ id: "00000000-0000-4000-8000-000000000002", name: "Scénario fictif", firstMonth: "2026-01", lastMonth: "2026-12" }], canEdit: true, canAdmin: true,
-    savePlan: action, duplicatePlan: action, saveMappings: action, ...patch,
+    savePlan: action, duplicatePlan: action, saveMappings: action, saveSalesRules: action, revenue: null, ...patch,
   };
 }
 const html = (patch: Partial<FinanceViewProps> = {}) => renderToStaticMarkup(createElement(FinanceView, props(patch)));
@@ -209,5 +209,33 @@ describe("Finance vers les hypothèses RH explicitement retenues", () => {
     expect(note).not.toContain(other.name);
     expect(note).toContain(rhPlan.name);
     expect(table(value, "finance-variance-table")).toContain('data-money-cents="0"');
+  });
+});
+
+describe("Studio Finance › Chiffre d'affaires — factures fictives", () => {
+  it("onglet présent ; sans fichier : n.d. avec le lien vers Données ; avec fichier : tableaux, écart comptable et correspondances", async () => {
+    const { parseSalesFile } = await import("@/lib/sales/parser");
+    const { buildRevenue } = await import("@/lib/sales/revenue");
+    const { SALES_RULES, salesCsv } = await import("@/lib/sales/fixture");
+    expect(html()).toContain("vue=revenue&amp;annee=2026");
+    const empty = html({ view: "revenue", revenue: { ledger: null, report: null, rules: null, columns: [], values: {} } });
+    expect(empty).toContain('data-testid="revenue-nd"');
+    expect(empty).toContain("/e/espace-fictif/donnees/sales");
+    const { invoices } = await parseSalesFile(new TextEncoder().encode(salesCsv()));
+    const months = ["2026-01", "2026-02"];
+    const revenue = {
+      ledger: { filename: "factures.csv", appliedAt: "2026-03-01T00:00:00.000Z", invoiceCount: 6, firstDate: "2026-01-15", lastDate: "2026-02-28", anomalies: [], anomalyCount: 1 },
+      report: buildRevenue(invoices, SALES_RULES, months), rules: { value: SALES_RULES, updatedAt: "2026-03-01T00:00:00.000Z" },
+      columns: ["type_de_facture", "type_de_collecte", "pays", "somme"], values: { pays: ["FR", "RE", "BE"] },
+    };
+    const value = html({ view: "revenue", revenue });
+    const lines = table(value, "revenue-lines-table");
+    expect(lines).toContain("Crédit frais de services");
+    expect(lines).toContain("Sans ligne d&#x27;activité");
+    expect(table(value, "revenue-geo-table")).toContain("Export");
+    // CA facturé 825,00 en janvier, CA comptable fictif 1 000,00 : écart −175,00.
+    expect(table(value, "revenue-accounting-table")).toContain('data-money-cents="-17500"');
+    expect(value).toContain('data-testid="sales-rules-save"');
+    expect(html({ view: "revenue", revenue, canAdmin: false })).toContain('data-testid="sales-rules-summary"');
   });
 });
