@@ -1,3 +1,4 @@
+import type { RateLine, Runoff } from "@/lib/sales/insights";
 import type { SourceResolution } from "@/lib/sources";
 import type { RevenueReport, SalesRules } from "@/lib/sales/revenue";
 import type { SalesAnomaly } from "@/lib/sales/parser";
@@ -20,6 +21,10 @@ export type FinanceRevenue = {
   rules: { value: SalesRules; updatedAt: string } | null;
   columns: string[];
   values: Record<string, string[]>;
+  /** Taux de commission par ligne comptée dans le volume (null : pas de colonne de volume). */
+  rates?: RateLine[] | null;
+  /** Portefeuille en remboursement (null : non paramétré). */
+  runoff?: Runoff | null;
 };
 export type FinanceViewProps = {
   slug: string;

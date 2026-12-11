@@ -33,6 +33,7 @@ export const SALES_RULES: SalesRules = {
   volumeColumn: "somme",
   geoColumn: "pays",
   domestic: ["FR", "RE"],
+  runoff: null,
 };
 
 export function salesCsv(rows = SALES_ROWS): string {

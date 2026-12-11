@@ -7,6 +7,8 @@ export const VENTES_TERMS = {
   volume: "ca-volume-affaires",
   export: "ca-france-export",
   rapprochement: "ca-rapprochement-comptable",
+  tauxCommission: "ca-taux-commission",
+  extinction: "ca-extinction-portefeuille",
 } as const;
 
 const FAMILY = "Chiffre d'affaires" as const;
@@ -54,5 +56,27 @@ export const GLOSSARY_VENTES: GlossaryEntry[] = [
     family: FAMILY,
     formula: "Écart = CA facturé − ligne Chiffre d'affaires du compte de résultat (comptes affectés au chiffre d'affaires dans le Modèle)",
     definition: "Comparaison mois par mois du chiffre d'affaires facturé et du chiffre d'affaires comptable de la source retenue (Pennylane ou FEC). Rien n'est fusionné : un écart signale une facture à établir, un décalage de date, un avoir ou une écriture de clôture, à expliquer dans la source.",
+  },
+  {
+    id: VENTES_TERMS.tauxCommission,
+    term: "Taux de commission",
+    family: FAMILY,
+    formula: "Taux = CA HT facturé ÷ volume d'affaires, sur les factures d'une ligne comptée dans le volume",
+    definition: [
+      "Part du montant collecté que la plateforme facture en frais. Le taux d'un mois et le taux de la période sont pondérés : somme des frais ÷ somme des volumes. La médiane et les quartiles décrivent la répartition des taux facture par facture.",
+      "Une facture dont le volume est vide, illisible, nul ou négatif est exclue du taux et comptée sous le graphique.",
+    ].join("\n\n"),
+    see: [VENTES_TERMS.volume],
+  },
+  {
+    id: VENTES_TERMS.extinction,
+    term: "Encours et extinction du portefeuille",
+    family: FAMILY,
+    formula: "Frais attendus d'un projet = dernier frais facturé × échéances restantes, au rythme observé entre ses échéances",
+    definition: [
+      "Encours du mois : somme du capital restant dû porté par les factures d'échéance du mois.",
+      "Extinction : frais que le portefeuille actuel facturera si aucun nouveau projet n'entre. Pour chaque projet, l'échéance « rang / total » de sa dernière facture donne les échéances restantes ; le rythme (mensuel, trimestriel…) est l'écart observé entre ses deux dernières échéances. Le montant retenu est le dernier frais facturé, sans indexation.",
+      "Ne sont pas projetés, et sont comptés à part : les projets terminés, ceux dont une échéance attendue n'a pas été facturée (retard, arrêt ou remboursement anticipé), ceux dont le rythme ne peut pas être lu (une seule échéance dans le fichier) et ceux dont l'échéance est illisible.",
+    ].join("\n\n"),
   },
 ];
