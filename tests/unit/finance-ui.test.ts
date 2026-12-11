@@ -236,6 +236,12 @@ describe("Studio Finance › Chiffre d'affaires — factures fictives", () => {
     // CA facturé 825,00 en janvier, CA comptable fictif 1 000,00 : écart −175,00.
     expect(table(value, "revenue-accounting-table")).toContain('data-money-cents="-17500"');
     expect(value).toContain('data-testid="sales-rules-save"');
+    // Mise en page tableau de bord : barres de répartition, part du top 10, tableaux repliés mais présents.
+    expect(value).toContain('data-testid="revenue-geo-share"');
+    expect(value).toContain('data-testid="revenue-volume-share"');
+    expect(value).toContain('data-testid="revenue-customers-bars"');
+    expect(value).toContain('data-testid="revenue-kpi-rate"');
+    expect(value).toContain('class="revenue-detail"');
     // Listes de colonnes marquées pour garder la valeur enregistrée après l'envoi (React remet les formulaires à zéro).
     expect(value).toMatch(/name="volumeColumn"[^>]*data-keep/);
     expect(value).toMatch(/name="line-0-c0-col"[^>]*data-keep/);

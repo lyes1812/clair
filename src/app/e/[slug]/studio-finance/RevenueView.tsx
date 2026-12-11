@@ -40,11 +40,31 @@ function RowsTable({ rows, total, months, title, testid, share }: { rows: Revenu
   </div>;
 }
 
+// Détail chiffré replié sous un graphique : le graphique se lit d'abord, les tableaux restent à un clic.
+function Detail({ label, children, open = false }: { label: string; children: React.ReactNode; open?: boolean }) {
+  return <details className="revenue-detail" open={open}><summary>{label}</summary><div className="revenue-detail-body">{children}</div></details>;
+}
+
 const bps = unitFormat("bps");
 const MONTH_ABBR = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
 const spread = (l: RateLine) => (l.q1Bps !== null && l.q1Bps === l.q3Bps ? `une facture sur deux exactement à ${rate(l.q1Bps)}` : `une facture sur deux entre ${rate(l.q1Bps)} et ${rate(l.q3Bps)}`);
 const rate = (v: number | null) => (v === null ? "n.d." : bps.fmt(v));
 const euros = (c: number) => <Money cents={c} />;
+
+// Barre de répartition (part de chaque élément dans le total) : un seul total, des segments nommés et chiffrés.
+// Un élément n.d. rend toute la barre n.d. : une part ne se calcule pas sur un total incomplet.
+function ShareBar({ parts, testid }: { parts: { label: string; cents: number | null }[]; testid: string }) {
+  if (parts.some((x) => x.cents === null || x.cents < 0)) return <p className="nd" data-testid={testid}>n.d. — répartition incalculable (montant inconnu ou négatif).</p>;
+  const total = parts.reduce((a, x) => a + (x.cents ?? 0), 0);
+  if (total <= 0) return null;
+  const share = (c: number) => (c / total) * 100;
+  return <div className="share-bar" data-testid={testid}>
+    <div className="share-bar-track" role="img" aria-label={parts.map((x) => `${x.label} ${share(x.cents!).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`).join(", ")}>
+      {parts.map((x, i) => x.cents ? <span key={x.label} style={{ width: `${share(x.cents)}%`, background: `var(--chart-${[1, 4, 3, 6][i % 4]})` }} /> : null)}
+    </div>
+    <ul className="share-bar-legend">{parts.map((x, i) => <li key={x.label}><i className="swatch" style={{ background: `var(--chart-${[1, 4, 3, 6][i % 4]})` }} aria-hidden="true" /><span>{x.label}</span><b>{share(x.cents!).toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %</b><Money cents={x.cents!} /></li>)}</ul>
+  </div>;
+}
 
 function RatesSection({ p, rates, months }: { p: FinanceViewProps; rates: RateLine[]; months: string[] }) {
   const shortMonths = months.map((m) => formatMonth(m).split(" ")[0]);
@@ -56,12 +76,14 @@ function RatesSection({ p, rates, months }: { p: FinanceViewProps; rates: RateLi
       {rates.map((l, i) => <Tile key={l.label} testid={`revenue-rate-${i}`} label={`Taux ${l.label}`} main={i === 0} value={rate(l.weightedBps)} nd={l.weightedBps === null} sparkline={months.map((m) => l.months[m])}
         compare={<span className="tile-foot">{l.points.length} facture(s) · médiane {rate(l.medianBps)} · {spread(l)}</span>} />)}
     </dl>
+    <div className="revenue-duo">
     <LineChart testid="revenue-rates-chart" title="Taux du mois" label="Taux de commission mensuel par ligne d'activité" categories={shortMonths} categoryTitles={months.map(formatMonth)} unit="bps" zero
       series={rates.map((l) => ({ key: l.label, name: l.label, values: months.map((m) => l.months[m]), reasons: months.map((m) => (l.months[m] === null ? "aucune facture ce mois-là" : null)) }))} />
     <RateStrip testid="revenue-rates-strip" title="Un point par facture" label="Répartition des taux de commission par facture"
       note="La bande claire contient une facture sur deux (du premier au troisième quartile) ; le trait noir est la médiane. Chaque ligne a sa propre échelle."
       rows={rates.map((l) => ({ key: l.label, name: l.label, median: l.medianBps, q1: l.q1Bps, q3: l.q3Bps, weighted: l.weightedBps,
         points: l.points.map((pt) => ({ key: pt.number, value: pt.bps, title: `Facture ${pt.number} · ${formatMonth(pt.month)}`, rows: [{ name: "Taux", value: bps.fmt(pt.bps) }, { name: "Frais HT", value: formatEuros(pt.feesCents) }, { name: "Volume", value: formatEuros(pt.volumeCents) }] })) }))} />
+    </div>
     {excluded ? <p className="notice" data-testid="revenue-rates-excluded">{excluded} facture(s) exclue(s) du taux : volume vide, illisible, nul ou négatif.</p> : null}
   </section>;
 }
@@ -84,6 +106,7 @@ function RunoffSection({ p, o }: { p: FinanceViewProps; o: Runoff }) {
         compare={<span className="tile-foot">{o.outstanding ? (lastOutstanding ? `factures de ${formatMonth(lastOutstanding)}` : "valeurs manquantes") : "aucune colonne de capital restant dû choisie"}</span>} />
       <Tile testid="revenue-runoff-ending" label="Projets qui s'éteignent dans 12 mois" value={`${o.endingInHorizon}`} compare={<span className="tile-foot">sur {o.projects.projected} projet(s) projeté(s)</span>} />
     </dl>
+    <div className="revenue-duo">
     <LineChart testid="revenue-runoff-chart" title={`${o.line} : réel puis portefeuille actuel seul (€)`} label={`${o.line} facturés, puis attendus du portefeuille actuel`} categories={shortAll} categoryTitles={all.map(formatMonth)} unit="eur" zero
       series={[
         { key: "actual", name: "Réel facturé", area: true, values: all.map((m) => (m in o.actual ? o.actual[m] : null)), reasons: all.map((m) => (m in o.actual ? (o.actual[m] === null ? "aucune échéance facturée" : null) : "mois à venir")) },
@@ -92,6 +115,7 @@ function RunoffSection({ p, o }: { p: FinanceViewProps; o: Runoff }) {
       note={`${excluded} projet(s) non projeté(s) : ${o.projects.finished} terminé(s), ${o.projects.stale} avec une échéance attendue non facturée, ${o.projects.unknownCadence} au rythme illisible (une seule échéance dans le fichier), ${o.projects.unreadable} à l'échéance illisible.`} />
     {o.outstanding ? <LineChart testid="revenue-outstanding-chart" title="Encours : capital restant dû des échéances du mois (€)" label="Capital restant dû porté par les factures d'échéance, par mois" categories={actualMonths.map((m) => formatMonth(m).split(" ")[0])} categoryTitles={actualMonths.map(formatMonth)} unit="eur"
       series={[{ key: "outstanding", name: "Capital restant dû", area: true, values: actualMonths.map((m) => o.outstanding![m]), reasons: actualMonths.map((m) => o.outstandingReason![m]) }]} /> : null}
+    </div>
   </section>;
 }
 
@@ -156,50 +180,64 @@ export function RevenueView({ p }: { p: FinanceViewProps }) {
   const accounting = (m: string): FinanceCell => p.actuals.months.find((x) => x.month === m)?.cells.revenue ?? nd("Mois absent de la lecture comptable.");
   const accountingTotal = sum(months.map(accounting));
   const rulesDate = r.rules ? formatDate(r.rules.updatedAt.slice(0, 10)) : null;
+  const rateFees = (r.rates ?? []).reduce((a, l) => a + l.feesCents, 0);
+  const rateVolume = (r.rates ?? []).reduce((a, l) => a + l.volumeCents, 0);
+  const blended = r.rates && rateVolume > 0 ? Math.round((rateFees * 10_000) / rateVolume) : null;
+  const geoShare = rep.geo && rep.geo.export.total.cents !== null && rep.ht.total.cents ? rep.geo.export.total.cents / rep.ht.total.cents : null;
+  const top10 = rep.customers.some((c) => c.share === null) ? null : rep.customers.reduce((t, c) => t + (c.share ?? 0), 0);
+  const maxShare = Math.max(0, ...rep.customers.map((c) => c.share ?? 0));
   const lines = rep.lines ? [...rep.lines, ...(rep.unclassified && rep.unclassified.count ? [rep.unclassified] : [])] : null;
   return <>
     <p className="desc" data-testid="revenue-source">Factures en vigueur : {r.ledger.filename} · {r.ledger.invoiceCount} facture(s) du {formatDate(r.ledger.firstDate)} au {formatDate(r.ledger.lastDate)}{r.ledger.appliedAt ? ` · appliqué le ${formatDate(r.ledger.appliedAt.slice(0, 10))}` : ""}. <a href={salesHref}>Voir les factures</a>.<GlossaryLink slug={p.slug} term={VENTES_TERMS.caFacture} /></p>
     <dl className="facts ms-tiles four finance-kpis" data-testid="revenue-kpis">
       <Tile testid="revenue-kpi-ht" label="CA facturé HT" main value={<Amount cell={rep.ht.total} />} nd={rep.ht.total.cents === null} sparkline={months.map((m) => rep.ht.months[m].cents)} compare={<span className="tile-foot">{rep.invoiceCount} facture(s)</span>} />
       <Tile testid="revenue-kpi-volume" label="Volume d'affaires" value={rep.volume ? <Amount cell={rep.volume.total.total} /> : "n.d."} nd={!rep.volume || rep.volume.total.total.cents === null} ndLong compare={<span className="tile-foot">{rep.volume ? `colonne « ${rep.volume.column} »` : "aucune colonne de volume choisie"}</span>} />
-      <Tile testid="revenue-kpi-export" label="Export" value={rep.geo ? <Amount cell={rep.geo.export.total} /> : "n.d."} nd={!rep.geo || rep.geo.export.total.cents === null} ndLong compare={<span className="tile-foot">{rep.geo ? `${pct(rep.geo.export.total, rep.ht.total)} du CA` : "aucune colonne de pays choisie"}</span>} />
-      <Tile testid="revenue-kpi-accounting" label="Écart avec la comptabilité" value={<Amount cell={diff(rep.ht.total, accountingTotal)} signed />} nd={diff(rep.ht.total, accountingTotal).cents === null} ndLong compare={<span className="tile-foot">CA comptable : <Amount cell={accountingTotal} /></span>} />
+      <Tile testid="revenue-kpi-rate" label="Taux de commission" value={blended === null ? "n.d." : rate(blended)} nd={blended === null} ndLong compare={<span className="tile-foot">{blended === null ? "aucune ligne comptée dans le volume" : "CA ÷ volume des lignes comptées dans le volume"}</span>} />
+      <Tile testid="revenue-kpi-runoff" label="Frais attendus sur 12 mois" value={r.runoff ? <Money cents={r.runoff.projectedHorizonCents} /> : "n.d."} nd={!r.runoff} ndLong compare={<span className="tile-foot">{r.runoff ? `portefeuille actuel, sans nouveau projet` : "portefeuille en remboursement non paramétré"}</span>} />
     </dl>
 
     <section className="panel finance-section">
       <h2>CA facturé HT par ligne d&apos;activité</h2>
       {lines ? <>
         <BarChart testid="revenue-lines-chart" label="Chiffre d'affaires facturé par ligne d'activité et par mois" categories={shortMonths} categoryTitles={months.map(formatMonth)} series={lines.map((l) => ({ key: l.key, name: l.label, values: months.map((m) => l.months[m].cents), reasons: months.map((m) => l.months[m].reason) }))} unit="eur" mode="stacked" toggle />
-        <RowsTable rows={lines} total={rep.ht} months={months} title="Ligne d'activité" testid="revenue-lines-table" share={rep.ht.total} />
+        <Detail label="Détail par mois et par ligne"><RowsTable rows={lines} total={rep.ht} months={months} title="Ligne d'activité" testid="revenue-lines-table" share={rep.ht.total} /></Detail>
         {rep.unclassified && rep.unclassified.count ? <p className="notice" data-testid="revenue-unclassified">{rep.unclassified.count} facture(s) sans ligne d&apos;activité : aucune correspondance ne les classe. Complète les correspondances ci-dessous.</p> : null}
       </> : <>
         <p className="notice" data-testid="revenue-lines-nd">n.d. — aucune correspondance de lignes d&apos;activité enregistrée : seul le total est affiché.</p>
         <RowsTable rows={[]} total={rep.ht} months={months} title="Total" testid="revenue-lines-table" />
       </>}
-      <RowsTable rows={[rep.vat, rep.ttc]} months={months} title="TVA et TTC (montants du fichier)" testid="revenue-vat-table" />
+      <Detail label="TVA et TTC (montants du fichier)"><RowsTable rows={[rep.vat, rep.ttc]} months={months} title="TVA et TTC (montants du fichier)" testid="revenue-vat-table" /></Detail>
     </section>
 
     {r.rates ? <RatesSection p={p} rates={r.rates} months={months} /> : null}
     {r.runoff ? <RunoffSection p={p} o={r.runoff} /> : null}
 
+    <div className="revenue-duo">
     <section className="panel finance-section">
       <h2>Volume d&apos;affaires<GlossaryLink slug={p.slug} term={VENTES_TERMS.volume} /></h2>
       {rep.volume ? <>
-        <RowsTable rows={rep.volume.rows} total={rep.volume.total} months={months} title={`Colonne « ${rep.volume.column} »`} testid="revenue-volume-table" />
-        {rep.volume.outside.length ? <><h3>Hors volume (même colonne, non additionné)</h3><RowsTable rows={rep.volume.outside} months={months} title="Ligne d'activité" testid="revenue-outside-table" /></> : null}
+        <ShareBar testid="revenue-volume-share" parts={rep.volume.rows.map((row) => ({ label: row.label, cents: row.total.cents }))} />
+        <Detail label="Détail par mois"><RowsTable rows={rep.volume.rows} total={rep.volume.total} months={months} title={`Colonne « ${rep.volume.column} »`} testid="revenue-volume-table" />
+        {rep.volume.outside.length ? <><h3>Hors volume (même colonne, non additionné)</h3><RowsTable rows={rep.volume.outside} months={months} title="Ligne d'activité" testid="revenue-outside-table" /></> : null}</Detail>
       </> : <p className="notice">n.d. — aucune colonne de volume d&apos;affaires choisie dans les correspondances.</p>}
     </section>
 
     <section className="panel finance-section">
       <h2>France et export<GlossaryLink slug={p.slug} term={VENTES_TERMS.export} /></h2>
       {rep.geo ? <>
-        <RowsTable rows={[rep.geo.domestic, rep.geo.export, ...(rep.geo.unknown.count ? [rep.geo.unknown] : [])]} total={rep.ht} months={months} title={`Colonne « ${rep.geo.column} »`} testid="revenue-geo-table" share={rep.ht.total} />
+        <p className="revenue-big" data-testid="revenue-export-share">{geoShare === null ? "n.d." : `${(geoShare * 100).toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`}<span> du CA à l&apos;export · <Amount cell={rep.geo.export.total} /></span></p>
+        <ShareBar testid="revenue-geo-share" parts={[{ label: "France", cents: rep.geo.domestic.total.cents }, { label: "Export", cents: rep.geo.export.total.cents }, ...(rep.geo.unknown.count ? [{ label: "Pays inconnu", cents: rep.geo.unknown.total.cents }] : [])]} />
         {rep.geo.exportByValue.length ? <p className="desc" data-testid="revenue-export-detail">Export par valeur : {rep.geo.exportByValue.map((e) => <span key={e.value}>{e.value} <Amount cell={e.total} /> ({e.count} facture(s)) · </span>)}</p> : null}
+        <Detail label="Détail par mois"><RowsTable rows={[rep.geo.domestic, rep.geo.export, ...(rep.geo.unknown.count ? [rep.geo.unknown] : [])]} total={rep.ht} months={months} title={`Colonne « ${rep.geo.column} »`} testid="revenue-geo-table" share={rep.ht.total} /></Detail>
       </> : <p className="notice">n.d. — aucune colonne de pays choisie dans les correspondances.</p>}
     </section>
 
+    </div>
+
     <section className="panel finance-section">
       <h2>Rapprochement avec la comptabilité<GlossaryLink slug={p.slug} term={VENTES_TERMS.rapprochement} /></h2>
+      <p className="desc" data-testid="revenue-accounting-gap">Écart sur la période : <Amount cell={diff(rep.ht.total, accountingTotal)} signed /></p>
+      <Detail label="Détail par mois">
       <div className="table-wrap scroll" tabIndex={0} role="region" aria-label="CA facturé et CA comptable">
         <table className="data-table sticky sticky-first finance-table" data-testid="revenue-accounting-table">
           <thead><tr><th scope="col">Lecture</th>{months.map((m) => <th scope="col" className="num" key={m}>{formatMonth(m)}</th>)}<th scope="col" className="num">Cumul</th></tr></thead>
@@ -210,15 +248,19 @@ export function RevenueView({ p }: { p: FinanceViewProps }) {
           </tbody>
         </table>
       </div>
+      </Detail>
       <p className="desc">Rien n&apos;est fusionné : le CA comptable vient de la source retenue dans Données et des comptes affectés au chiffre d&apos;affaires dans le Modèle.</p>
     </section>
 
     <section className="panel finance-section">
       <h2>Dix premiers clients</h2>
-      {rep.customers.length ? <div className="table-wrap"><table className="data-table" data-testid="revenue-customers">
+      {rep.customers.length ? <>
+      <p className="revenue-big" data-testid="revenue-top10">{top10 === null ? "n.d." : `${(top10 * 100).toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`}<span>du CA facturé par les {rep.customers.length} premiers clients</span></p>
+      <ol className="rank-bars" data-testid="revenue-customers-bars">{rep.customers.map((c) => <li key={c.customer}><span className="rank-name">{c.customer}</span><span className="rank-track" aria-hidden="true"><i style={{ width: `${c.share === null || !maxShare ? 0 : (c.share / maxShare) * 100}%` }} /></span><b>{c.share === null ? "n.d." : `${(c.share * 100).toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`}</b><Amount cell={c.total} /></li>)}</ol>
+      <Detail label="Tableau"><div className="table-wrap"><table className="data-table" data-testid="revenue-customers">
         <thead><tr><th scope="col">Client</th><th scope="col" className="num">Factures</th><th scope="col" className="num">CA HT</th><th scope="col" className="num">Part</th></tr></thead>
         <tbody>{rep.customers.map((c) => <tr key={c.customer}><th scope="row">{c.customer}</th><td className="num">{c.count}</td><td className="num"><Amount cell={c.total} /></td><td className="num">{c.share === null ? "n.d." : `${(c.share * 100).toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`}</td></tr>)}</tbody>
-      </table></div> : <p className="desc">Aucune facture sur la période.</p>}
+      </table></div></Detail></> : <p className="desc">Aucune facture sur la période.</p>}
     </section>
 
     <section className="panel finance-section">
