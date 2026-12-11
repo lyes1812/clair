@@ -36,6 +36,12 @@ export function ActionForm({
   const message = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    // Après un envoi réussi, React remet le formulaire à zéro et ses listes déroulantes sur leur première option : celles
+    // marquées `data-keep` reprennent la valeur envoyée (celle qui vient d'être enregistrée).
+    if (state?.ok && form.current && kept.current) {
+      const sent = new Map(kept.current.map((k) => [k.name, k.value]));
+      form.current.querySelectorAll<HTMLSelectElement>("select[data-keep]").forEach((s) => { if (sent.has(s.name)) s.value = sent.get(s.name)!; });
+    }
     if (!state?.error) return;
     if (form.current && kept.current) restore(form.current, kept.current);
     message.current?.scrollIntoView?.({ block: "nearest" });
