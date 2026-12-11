@@ -55,7 +55,7 @@ function RulesForm({ p }: { p: FinanceViewProps }) {
           {Array.from({ length: MAX_CONDITIONS }, (_, j) => {
             const c = l?.when[j];
             const listId = c && r.values[c.column] ? `sales-values-${r.columns.indexOf(c.column)}` : undefined;
-            return <td key={j}><select className="select" name={`line-${i}-c${j}-col`} defaultValue={c?.column ?? ""} aria-label={`Colonne de la condition ${j + 1}, ligne ${i + 1}`}>{options}</select> = <input className="input" name={`line-${i}-c${j}-val`} defaultValue={c?.value ?? ""} list={listId} maxLength={200} aria-label={`Valeur de la condition ${j + 1}, ligne ${i + 1}`} /></td>;
+            return <td key={j}><select className="select" name={`line-${i}-c${j}-col`} defaultValue={c?.column ?? ""} data-keep aria-label={`Colonne de la condition ${j + 1}, ligne ${i + 1}`}>{options}</select> = <input className="input" name={`line-${i}-c${j}-val`} defaultValue={c?.value ?? ""} list={listId} maxLength={200} aria-label={`Valeur de la condition ${j + 1}, ligne ${i + 1}`} /></td>;
           })}
           <td><input type="checkbox" name={`line-${i}-volume`} defaultChecked={l?.volume ?? false} aria-label={`Ligne ${i + 1} comptée dans le volume d'affaires`} /></td>
         </tr>)}</tbody>
@@ -63,8 +63,8 @@ function RulesForm({ p }: { p: FinanceViewProps }) {
     </div>
     {listed.length ? <details><summary>Valeurs présentes dans le fichier</summary><ul className="desc">{listed.map(([c, vals]) => <li key={c}><strong>{c}</strong> : {vals.map((v) => (v === "" ? "(vide)" : v)).join(" · ")}</li>)}</ul></details> : null}
     <div className="inline-form">
-      <div className="field-row"><label htmlFor="sales-volume-column">Colonne du volume d&apos;affaires</label><select className="select" id="sales-volume-column" name="volumeColumn" defaultValue={rules?.volumeColumn ?? ""}>{options}</select></div>
-      <div className="field-row"><label htmlFor="sales-geo-column">Colonne du pays</label><select className="select" id="sales-geo-column" name="geoColumn" defaultValue={rules?.geoColumn ?? ""}>{options}</select></div>
+      <div className="field-row"><label htmlFor="sales-volume-column">Colonne du volume d&apos;affaires</label><select className="select" id="sales-volume-column" name="volumeColumn" defaultValue={rules?.volumeColumn ?? ""} data-keep>{options}</select></div>
+      <div className="field-row"><label htmlFor="sales-geo-column">Colonne du pays</label><select className="select" id="sales-geo-column" name="geoColumn" defaultValue={rules?.geoColumn ?? ""} data-keep>{options}</select></div>
       <div className="field-row"><label htmlFor="sales-domestic">Valeurs comptées en France</label><input className="input" id="sales-domestic" name="domestic" defaultValue={rules?.domestic.join(", ") ?? ""} placeholder="FR, RE, GF…" maxLength={300} /></div>
     </div>
   </ActionForm>;
