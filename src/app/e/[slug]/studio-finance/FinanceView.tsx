@@ -12,10 +12,12 @@ import { FINANCE_VIEWS, type FinanceViewProps } from "@/lib/finance/view-types";
 import { ActionForm } from "../studio-rh/hypotheses/ActionForm";
 import { Field } from "../studio-rh/hypotheses/shared";
 import { FinancePlanGrid } from "./FinancePlanGrid";
+import { RevenueView } from "./RevenueView";
 import { ReadDetails, Tile } from "../studio-rh/masse-salariale/components";
 
 const QUESTIONS = {
   overview: "Où en est le résultat, et que prévoit-on pour la fin de l’année ?",
+  revenue: "Combien a-t-on facturé, sur quelles lignes d’activité, et cela correspond-il à la comptabilité ?",
   pnl: "Quels produits et quelles charges expliquent le résultat mois par mois ?",
   mapping: "À quelle ligne de gestion chaque compte comptable est-il rattaché ?",
   plans: "Quelles hypothèses retenir pour le budget et les mois à venir ?",
@@ -163,7 +165,7 @@ export function FinanceView(p: FinanceViewProps) {
     </div>
     <Filters p={p} />
     <p className="finance-coverage desc">Période : {p.months.length ? `${formatMonth(p.months[0])} → ${formatMonth(p.months[p.months.length - 1])}` : "n.d."}</p>
-    {p.view === "overview" ? <Overview p={p} /> : p.view === "pnl" ? <Pnl p={p} /> : p.view === "mapping" ? <Mapping p={p} /> : p.view === "plans" ? <Plans p={p} /> : <Variance p={p} />}
+    {p.view === "overview" ? <Overview p={p} /> : p.view === "revenue" ? <RevenueView p={p} /> : p.view === "pnl" ? <Pnl p={p} /> : p.view === "mapping" ? <Mapping p={p} /> : p.view === "plans" ? <Plans p={p} /> : <Variance p={p} />}
   </div>;
 }
 

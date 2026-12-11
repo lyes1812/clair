@@ -111,6 +111,11 @@ const UPLOAD_HELP = {
     limits: "CSV ou XLSX : fournisseur, n° de facture, date de facture, échéance, montant restant dû (compte auxiliaire si disponible) · un fichier de 10 Mo au plus.",
     accept: ".csv,.txt,.xlsx,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   },
+  sales: {
+    label: "Factures clients",
+    limits: "CSV ou XLSX, une ligne par facture : n° de facture, date, client, montant HT (TVA et TTC si disponibles) ; les autres colonnes sont gardées · un fichier de 20 Mo au plus.",
+    accept: ".csv,.txt,.xlsx,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  },
 } as const;
 
 const SHOWN_FILES = 8;
@@ -131,7 +136,7 @@ export function FileUploadForm({ slug, kind }: { slug: string; kind: keyof typeo
             id={`${kind}-files`}
             name="files"
             type="file"
-            multiple={kind !== "aged"}
+            multiple={kind !== "aged" && kind !== "sales"}
             accept={help.accept}
             required
             onChange={(e) => setChosen(Array.from(e.target.files ?? []).map((f) => ({ name: f.name, size: f.size })))}

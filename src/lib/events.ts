@@ -17,6 +17,7 @@ export type EventKind =
   | "fec.uploaded"
   | "bank.uploaded"
   | "aged.uploaded"
+  | "sales.uploaded"
   | "ia.called"
   | "bank.categorized"
   | "setting.changed"

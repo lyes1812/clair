@@ -15,6 +15,7 @@ export const DONNEES_TERMS = {
   controlesFec: "donnees-controles-fec",
   depotBanque: "donnees-depot-banque",
   depotBalanceAgee: "donnees-depot-balance-agee",
+  depotFactures: "donnees-depot-factures-clients",
   categorisation: "donnees-categorisation-flux",
   extraits: "donnees-extraits",
   etapes: "donnees-etapes-pastilles",
@@ -160,6 +161,16 @@ export const GLOSSARY_DONNEES: GlossaryEntry[] = [
       "Factures fournisseurs restant dues à une date, exportées du logiciel comptable en CSV ou XLSX : une ligne par facture. Colonnes reconnues sur la ligne d'en-tête : fournisseur, n° de facture, date de facture et montant TTC restant dû (obligatoires), échéance et compte auxiliaire (si disponibles). La date de la balance est saisie au dépôt.",
       "Les tranches d'âge du fichier ne sont jamais lues : Clair les recalcule d'après l'échéance de chaque facture, à la date de la balance (non échu, 0 à 30 jours, 31 à 60, 61 à 90, plus de 90). Une facture sans échéance reste n.d.",
       "Une seule balance est en vigueur : appliquer un dépôt remplace la balance précédente. Contrôle dans le Studio Restructuring : total de la balance égal au solde créditeur des comptes 401 du FEC à la même date ; un écart de plus de 2 % ou de 5 000 € est un avertissement fort, détaillé par fournisseur.",
+    ].join("\n\n"),
+  },
+  {
+    id: DONNEES_TERMS.depotFactures,
+    term: "Dépôt des factures clients",
+    family: FAMILY,
+    definition: [
+      "Export du logiciel de facturation en CSV ou XLSX, une ligne par facture. Colonnes reconnues sur la ligne d'en-tête : n° de facture, date de facture, client et montant HT (obligatoires), TVA et montant TTC (si disponibles). Toutes les autres colonnes sont gardées telles quelles comme attributs de la facture : elles servent aux correspondances du chiffre d'affaires (ligne d'activité, volume d'affaires, France ou export).",
+      "Refus du fichier entier : n° de facture présent deux fois, date ou montant illisible, client absent. Clair ne choisit jamais entre deux lignes. Signalé sans corriger : une facture où HT + TVA diffère du TTC de plus d'un centime ; un écart d'un centime est compté comme arrondi de TVA.",
+      "Un seul fichier est en vigueur : appliquer un dépôt remplace le précédent. Le fichier brut est conservé chiffré.",
     ].join("\n\n"),
   },
   {

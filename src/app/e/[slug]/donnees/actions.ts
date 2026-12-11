@@ -14,6 +14,8 @@ import { importFecFiles } from "@/lib/fec/import";
 import { importBankFiles } from "@/lib/bank/import";
 import { importAgedFiles } from "@/lib/aged/import";
 import { AGED_MAX_BYTES, AGED_MAX_FILES, AgedError } from "@/lib/aged/parser";
+import { importSalesFiles } from "@/lib/sales/import";
+import { SALES_MAX_BYTES, SALES_MAX_FILES, SalesError } from "@/lib/sales/parser";
 import { BankError } from "@/lib/bank/model";
 import { BANK_MAX_BYTES, BANK_MAX_FILES } from "@/lib/bank/parser";
 import { ensureRhBuild } from "@/lib/rh/referential/store";
@@ -126,6 +128,12 @@ const UPLOAD_KINDS = {
     maxFiles: AGED_MAX_FILES, maxBytes: AGED_MAX_BYTES, maxLabel: "10 Mo",
     run: (workspaceId: string, uploads: { filename: string; bytes: Uint8Array }[], actor: string, form: FormData) => importAgedFiles(workspaceId, uploads, actor, { asOf: String(form.get("asOf") ?? "") }),
     isError: (e: unknown) => e instanceof AgedError,
+  },
+  // Factures clients : un export de facturation par dépôt, il remplace le précédent à l'application.
+  sales: {
+    maxFiles: SALES_MAX_FILES, maxBytes: SALES_MAX_BYTES, maxLabel: "20 Mo",
+    run: (workspaceId: string, uploads: { filename: string; bytes: Uint8Array }[], actor: string) => importSalesFiles(workspaceId, uploads, actor),
+    isError: (e: unknown) => e instanceof SalesError,
   },
 } as const;
 

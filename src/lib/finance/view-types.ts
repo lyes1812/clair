@@ -1,8 +1,11 @@
 import type { SourceResolution } from "@/lib/sources";
+import type { RevenueReport, SalesRules } from "@/lib/sales/revenue";
+import type { SalesAnomaly } from "@/lib/sales/parser";
 import type { FinanceActuals, FinanceFormState, FinanceMapping, FinancePlan, FinanceProjectionMonth } from "./types";
 
 export const FINANCE_VIEWS = [
   { id: "overview", label: "Vue d’ensemble" },
+  { id: "revenue", label: "Chiffre d’affaires" },
   { id: "pnl", label: "Compte de résultat" },
   { id: "mapping", label: "Modèle" },
   { id: "plans", label: "Budget et prévision" },
@@ -10,6 +13,14 @@ export const FINANCE_VIEWS = [
 ] as const;
 export type FinanceViewId = typeof FINANCE_VIEWS[number]["id"];
 export type FinanceAction = (previous: FinanceFormState, form: FormData) => Promise<FinanceFormState>;
+// Onglet Chiffre d'affaires : chargé seulement quand il est affiché.
+export type FinanceRevenue = {
+  ledger: { filename: string; appliedAt: string | null; invoiceCount: number; firstDate: string | null; lastDate: string | null; anomalies: SalesAnomaly[]; anomalyCount: number } | null;
+  report: RevenueReport | null;
+  rules: { value: SalesRules; updatedAt: string } | null;
+  columns: string[];
+  values: Record<string, string[]>;
+};
 export type FinanceViewProps = {
   slug: string;
   workspaceName: string;
@@ -36,4 +47,6 @@ export type FinanceViewProps = {
   savePlan: FinanceAction;
   duplicatePlan: FinanceAction;
   saveMappings: FinanceAction;
+  saveSalesRules: FinanceAction;
+  revenue: FinanceRevenue | null;
 };
