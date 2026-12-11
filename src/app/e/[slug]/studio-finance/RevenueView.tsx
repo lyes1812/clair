@@ -1,11 +1,14 @@
 import { Money } from "@/components/Money";
 import { GlossaryLink } from "@/components/GlossaryLink";
-import { BarChart } from "@/components/charts";
+import { BarChart, LineChart, RateStrip } from "@/components/charts";
+import { unitFormat } from "@/components/charts/units";
 import { formatDate, formatMonth } from "@/lib/dates";
+import { formatEuros } from "@/lib/money";
 import type { FinanceCell } from "@/lib/finance/types";
 import type { FinanceViewProps } from "@/lib/finance/view-types";
 import { VENTES_TERMS } from "@/lib/glossary/ventes";
 import { MAX_CONDITIONS, MAX_RULE_LINES, type RevenueRow, type SalesLineRule } from "@/lib/sales/revenue";
+import type { RateLine, Runoff } from "@/lib/sales/insights";
 import { ActionForm } from "../studio-rh/hypotheses/ActionForm";
 import { Tile } from "../studio-rh/masse-salariale/components";
 
@@ -35,6 +38,61 @@ function RowsTable({ rows, total, months, title, testid, share }: { rows: Revenu
       </tbody>
     </table>
   </div>;
+}
+
+const bps = unitFormat("bps");
+const MONTH_ABBR = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+const spread = (l: RateLine) => (l.q1Bps !== null && l.q1Bps === l.q3Bps ? `une facture sur deux exactement à ${rate(l.q1Bps)}` : `une facture sur deux entre ${rate(l.q1Bps)} et ${rate(l.q3Bps)}`);
+const rate = (v: number | null) => (v === null ? "n.d." : bps.fmt(v));
+const euros = (c: number) => <Money cents={c} />;
+
+function RatesSection({ p, rates, months }: { p: FinanceViewProps; rates: RateLine[]; months: string[] }) {
+  const shortMonths = months.map((m) => formatMonth(m).split(" ")[0]);
+  const excluded = rates.reduce((a, l) => a + l.excluded, 0);
+  return <section className="panel finance-section" data-testid="revenue-rates">
+    <h2>Taux de commission<GlossaryLink slug={p.slug} term={VENTES_TERMS.tauxCommission} /></h2>
+    <p className="desc">Combien la plateforme facture pour chaque euro collecté : CA HT ÷ volume d&apos;affaires, ligne par ligne.</p>
+    <dl className={`facts ms-tiles ${rates.length > 2 ? "four" : "two"} finance-kpis`} data-testid="revenue-rates-kpis">
+      {rates.map((l, i) => <Tile key={l.label} testid={`revenue-rate-${i}`} label={`Taux ${l.label}`} main={i === 0} value={rate(l.weightedBps)} nd={l.weightedBps === null} sparkline={months.map((m) => l.months[m])}
+        compare={<span className="tile-foot">{l.points.length} facture(s) · médiane {rate(l.medianBps)} · {spread(l)}</span>} />)}
+    </dl>
+    <LineChart testid="revenue-rates-chart" title="Taux du mois" label="Taux de commission mensuel par ligne d'activité" categories={shortMonths} categoryTitles={months.map(formatMonth)} unit="bps" zero
+      series={rates.map((l) => ({ key: l.label, name: l.label, values: months.map((m) => l.months[m]), reasons: months.map((m) => (l.months[m] === null ? "aucune facture ce mois-là" : null)) }))} />
+    <RateStrip testid="revenue-rates-strip" title="Un point par facture" label="Répartition des taux de commission par facture"
+      note="La bande claire contient une facture sur deux (du premier au troisième quartile) ; le trait noir est la médiane. Chaque ligne a sa propre échelle."
+      rows={rates.map((l) => ({ key: l.label, name: l.label, median: l.medianBps, q1: l.q1Bps, q3: l.q3Bps, weighted: l.weightedBps,
+        points: l.points.map((pt) => ({ key: pt.number, value: pt.bps, title: `Facture ${pt.number} · ${formatMonth(pt.month)}`, rows: [{ name: "Taux", value: bps.fmt(pt.bps) }, { name: "Frais HT", value: formatEuros(pt.feesCents) }, { name: "Volume", value: formatEuros(pt.volumeCents) }] })) }))} />
+    {excluded ? <p className="notice" data-testid="revenue-rates-excluded">{excluded} facture(s) exclue(s) du taux : volume vide, illisible, nul ou négatif.</p> : null}
+  </section>;
+}
+
+function RunoffSection({ p, o }: { p: FinanceViewProps; o: Runoff }) {
+  const actualMonths = Object.keys(o.actual);
+  const all = [...actualMonths, ...o.horizon];
+  const lastActual = actualMonths[actualMonths.length - 1];
+  const actualTotal = actualMonths.reduce((a, m) => a + (o.actual[m] ?? 0), 0);
+  const lastOutstanding = o.outstanding ? [...actualMonths].reverse().find((m) => o.outstanding![m] !== null) ?? null : null;
+  const excluded = o.projects.finished + o.projects.stale + o.projects.unknownCadence + o.projects.unreadable;
+  const shortAll = all.map((m) => (m.endsWith("-01") || m === all[0] ? `${MONTH_ABBR[Number(m.slice(5, 7)) - 1]} ${m.slice(2, 4)}` : MONTH_ABBR[Number(m.slice(5, 7)) - 1]));
+  return <section className="panel finance-section" data-testid="revenue-runoff">
+    <h2>Portefeuille en remboursement : encours et extinction<GlossaryLink slug={p.slug} term={VENTES_TERMS.extinction} /></h2>
+    <p className="desc">Ce que le portefeuille déjà financé rapportera en « {o.line} » si plus aucun nouveau projet n&apos;entrait. Hypothèse affichée : dernier frais facturé × échéances restantes, au rythme observé de chaque projet.</p>
+    <dl className="facts ms-tiles four finance-kpis" data-testid="revenue-runoff-kpis">
+      <Tile testid="revenue-runoff-12m" label="Frais attendus sur 12 mois" main value={euros(o.projectedHorizonCents)} compare={<span className="tile-foot">{formatMonth(o.horizon[0])} → {formatMonth(o.horizon[o.horizon.length - 1])} · réel des {actualMonths.length} derniers mois : {euros(actualTotal)}</span>} />
+      <Tile testid="revenue-runoff-remaining" label="Reste à facturer jusqu'à extinction" value={euros(o.remainingCents)} compare={<span className="tile-foot">{o.projects.projected} projet(s) projeté(s)</span>} />
+      <Tile testid="revenue-runoff-outstanding" label="Encours (capital restant dû)" value={o.outstanding ? (lastOutstanding ? euros(o.outstanding[lastOutstanding]!) : "n.d.") : "n.d."} nd={!lastOutstanding} ndLong sparkline={o.outstanding ? actualMonths.map((m) => o.outstanding![m]) : undefined}
+        compare={<span className="tile-foot">{o.outstanding ? (lastOutstanding ? `factures de ${formatMonth(lastOutstanding)}` : "valeurs manquantes") : "aucune colonne de capital restant dû choisie"}</span>} />
+      <Tile testid="revenue-runoff-ending" label="Projets qui s'éteignent dans 12 mois" value={`${o.endingInHorizon}`} compare={<span className="tile-foot">sur {o.projects.projected} projet(s) projeté(s)</span>} />
+    </dl>
+    <LineChart testid="revenue-runoff-chart" title={`${o.line} : réel puis portefeuille actuel seul (€)`} label={`${o.line} facturés, puis attendus du portefeuille actuel`} categories={shortAll} categoryTitles={all.map(formatMonth)} unit="eur" zero
+      series={[
+        { key: "actual", name: "Réel facturé", area: true, values: all.map((m) => (m in o.actual ? o.actual[m] : null)), reasons: all.map((m) => (m in o.actual ? (o.actual[m] === null ? "aucune échéance facturée" : null) : "mois à venir")) },
+        { key: "runoff", name: "Portefeuille actuel, sans nouveau projet", dashed: true, area: true, color: "var(--chart-3)", values: all.map((m) => (m === lastActual ? o.actual[m] : m in o.projected ? o.projected[m] : null)), reasons: all.map((m) => (m in o.projected || m === lastActual ? null : "mois réel")) },
+      ]}
+      note={`${excluded} projet(s) non projeté(s) : ${o.projects.finished} terminé(s), ${o.projects.stale} avec une échéance attendue non facturée, ${o.projects.unknownCadence} au rythme illisible (une seule échéance dans le fichier), ${o.projects.unreadable} à l'échéance illisible.`} />
+    {o.outstanding ? <LineChart testid="revenue-outstanding-chart" title="Encours : capital restant dû des échéances du mois (€)" label="Capital restant dû porté par les factures d'échéance, par mois" categories={actualMonths.map((m) => formatMonth(m).split(" ")[0])} categoryTitles={actualMonths.map(formatMonth)} unit="eur"
+      series={[{ key: "outstanding", name: "Capital restant dû", area: true, values: actualMonths.map((m) => o.outstanding![m]), reasons: actualMonths.map((m) => o.outstandingReason![m]) }]} /> : null}
+  </section>;
 }
 
 function RulesForm({ p }: { p: FinanceViewProps }) {
@@ -67,6 +125,13 @@ function RulesForm({ p }: { p: FinanceViewProps }) {
       <div className="field-row"><label htmlFor="sales-geo-column">Colonne du pays</label><select className="select" id="sales-geo-column" name="geoColumn" defaultValue={rules?.geoColumn ?? ""} data-keep>{options}</select></div>
       <div className="field-row"><label htmlFor="sales-domestic">Valeurs comptées en France</label><input className="input" id="sales-domestic" name="domestic" defaultValue={rules?.domestic.join(", ") ?? ""} placeholder="FR, RE, GF…" maxLength={300} /></div>
     </div>
+    <h3>Portefeuille en remboursement (facultatif)<GlossaryLink slug={p.slug} term={VENTES_TERMS.extinction} /></h3>
+    <div className="inline-form" data-testid="sales-rules-runoff">
+      <div className="field-row"><label htmlFor="sales-runoff-line">Ligne facturée à chaque échéance</label><select className="select" id="sales-runoff-line" name="runoffLine" defaultValue={rules?.runoff?.line ?? ""} data-keep><option value="">—</option>{(rules?.lines ?? []).map((l) => <option key={l.label} value={l.label}>{l.label}</option>)}</select></div>
+      <div className="field-row"><label htmlFor="sales-runoff-project">Colonne du projet</label><select className="select" id="sales-runoff-project" name="runoffProject" defaultValue={rules?.runoff?.projectColumn ?? ""} data-keep>{options}</select></div>
+      <div className="field-row"><label htmlFor="sales-runoff-schedule">Colonne de l&apos;échéance (rang / total)</label><select className="select" id="sales-runoff-schedule" name="runoffSchedule" defaultValue={rules?.runoff?.scheduleColumn ?? ""} data-keep>{options}</select></div>
+      <div className="field-row"><label htmlFor="sales-runoff-outstanding">Colonne du capital restant dû</label><select className="select" id="sales-runoff-outstanding" name="runoffOutstanding" defaultValue={rules?.runoff?.outstandingColumn ?? ""} data-keep>{options}</select></div>
+    </div>
   </ActionForm>;
 }
 
@@ -77,6 +142,7 @@ function RulesSummary({ p }: { p: FinanceViewProps }) {
     {rules.lines.map((l) => <li key={l.label}><strong>{l.label}</strong> : {l.when.map((c) => `${c.column} = « ${c.value} »`).join(" et ")}{l.volume ? " · dans le volume" : ""}</li>)}
     <li>Volume d&apos;affaires : {rules.volumeColumn ? `colonne « ${rules.volumeColumn} »` : "non suivi"}</li>
     <li>France / export : {rules.geoColumn ? `colonne « ${rules.geoColumn} », France = ${rules.domestic.join(", ")}` : "non suivi"}</li>
+    <li>Portefeuille en remboursement : {rules.runoff ? `« ${rules.runoff.line} », projet « ${rules.runoff.projectColumn} », échéance « ${rules.runoff.scheduleColumn} »${rules.runoff.outstandingColumn ? `, capital restant dû « ${rules.runoff.outstandingColumn} »` : ""}` : "non suivi"}</li>
   </ul>;
 }
 
@@ -112,6 +178,9 @@ export function RevenueView({ p }: { p: FinanceViewProps }) {
       </>}
       <RowsTable rows={[rep.vat, rep.ttc]} months={months} title="TVA et TTC (montants du fichier)" testid="revenue-vat-table" />
     </section>
+
+    {r.rates ? <RatesSection p={p} rates={r.rates} months={months} /> : null}
+    {r.runoff ? <RunoffSection p={p} o={r.runoff} /> : null}
 
     <section className="panel finance-section">
       <h2>Volume d&apos;affaires<GlossaryLink slug={p.slug} term={VENTES_TERMS.volume} /></h2>

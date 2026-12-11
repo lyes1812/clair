@@ -20,6 +20,18 @@ export type SalesRules = {
   /** Colonne du fichier qui porte le pays, et valeurs comptées en France (les autres sont l'export). */
   geoColumn: string | null;
   domestic: string[];
+  /** Portefeuille en remboursement (frais de gestion par échéance) : ligne d'activité et colonnes lues. null : non suivi. */
+  runoff: RunoffRules | null;
+};
+export type RunoffRules = {
+  /** Libellé de la ligne d'activité facturée à chaque échéance. */
+  line: string;
+  /** Colonne identifiant le projet (ou le contrat) remboursé. */
+  projectColumn: string;
+  /** Colonne de l'échéance, sous la forme « rang / nombre total » (ex. 39/60). */
+  scheduleColumn: string;
+  /** Colonne du capital restant dû (null : encours non suivi). */
+  outstandingColumn: string | null;
 };
 
 const text = (v: unknown, max = 120) => (typeof v === "string" ? v.trim().slice(0, max) : "");
@@ -51,7 +63,19 @@ export function parseSalesRules(value: unknown): SalesRules | null {
   if (v.volumeColumn !== null && typeof v.volumeColumn !== "string") return null;
   if (v.geoColumn !== null && typeof v.geoColumn !== "string") return null;
   const domestic = v.domestic.map((d) => text(d, 40)).filter(Boolean);
-  return { version: 1, lines, volumeColumn: col(v.volumeColumn), geoColumn: col(v.geoColumn), domestic };
+  // Champ ajouté après coup : absent des règles enregistrées avant lui = non suivi ; présent, il doit être complet.
+  let runoff: RunoffRules | null = null;
+  if (v.runoff !== undefined && v.runoff !== null) {
+    if (typeof v.runoff !== "object") return null;
+    const r = v.runoff as Record<string, unknown>;
+    const line = text(r.line, 80);
+    const projectColumn = text(r.projectColumn, 200);
+    const scheduleColumn = text(r.scheduleColumn, 200);
+    if (!line || !projectColumn || !scheduleColumn || !lines.some((l) => l.label === line)) return null;
+    if (r.outstandingColumn !== null && typeof r.outstandingColumn !== "string") return null;
+    runoff = { line, projectColumn, scheduleColumn, outstandingColumn: col(r.outstandingColumn) };
+  }
+  return { version: 1, lines, volumeColumn: col(v.volumeColumn), geoColumn: col(v.geoColumn), domestic, runoff };
 }
 
 export function classify(invoice: SalesInvoice, rules: SalesRules): string | null {
@@ -224,5 +248,15 @@ export function salesRulesFromForm(form: FormData, columns: string[]): SalesRule
   const domestic = [...new Set(str("domestic").split(/[,;\s]+/).map((d) => d.trim()).filter(Boolean))].slice(0, 50);
   if (geoColumn && !domestic.length) throw new SalesRulesError("Indique les valeurs comptées en France (par exemple FR).");
   if (volumeColumn && !lines.some((l) => l.volume)) throw new SalesRulesError("Coche au moins une ligne d'activité comptée dans le volume d'affaires.");
-  return { version: 1, lines, volumeColumn, geoColumn, domestic: geoColumn ? domestic : [] };
+  let runoff: RunoffRules | null = null;
+  const runoffLine = str("runoffLine");
+  const projectColumn = pick("runoffProject");
+  const scheduleColumn = pick("runoffSchedule");
+  const outstandingColumn = pick("runoffOutstanding");
+  if (runoffLine || projectColumn || scheduleColumn || outstandingColumn) {
+    if (!runoffLine || !lines.some((l) => l.label === runoffLine)) throw new SalesRulesError("Portefeuille en remboursement : choisis la ligne d'activité facturée à chaque échéance.");
+    if (!projectColumn || !scheduleColumn) throw new SalesRulesError("Portefeuille en remboursement : la colonne du projet et celle de l'échéance sont nécessaires.");
+    runoff = { line: runoffLine, projectColumn, scheduleColumn, outstandingColumn };
+  }
+  return { version: 1, lines, volumeColumn, geoColumn, domestic: geoColumn ? domestic : [], runoff };
 }

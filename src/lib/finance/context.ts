@@ -10,6 +10,7 @@ import { getFinanceSettings } from "./store";
 import type { FinancePlan, FinanceRhMonth } from "./types";
 import { FINANCE_VIEWS, type FinanceRevenue, type FinanceViewId } from "./view-types";
 import { buildRevenue, distinctValues } from "@/lib/sales/revenue";
+import { commissionRates, portfolioRunoff } from "@/lib/sales/insights";
 import { getSalesRules } from "@/lib/sales/rules-store";
 import { readSalesInvoices } from "@/lib/sales/store";
 
@@ -77,6 +78,8 @@ export async function loadFinanceContext(slug: string, query: FinanceQuery) {
       report: sales ? buildRevenue(sales.invoices, salesRules?.value ?? null, shownMonths) : null,
       rules: salesRules ? { value: salesRules.value, updatedAt: salesRules.updatedAt.toISOString() } : null,
       columns, values,
+      rates: sales ? commissionRates(sales.invoices, salesRules?.value ?? null, shownMonths) : null,
+      runoff: sales ? portfolioRunoff(sales.invoices, salesRules?.value ?? null, shownMonths) : null,
     };
   }
   return {

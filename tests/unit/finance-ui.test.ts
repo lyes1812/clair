@@ -240,5 +240,19 @@ describe("Studio Finance › Chiffre d'affaires — factures fictives", () => {
     expect(value).toMatch(/name="volumeColumn"[^>]*data-keep/);
     expect(value).toMatch(/name="line-0-c0-col"[^>]*data-keep/);
     expect(html({ view: "revenue", revenue, canAdmin: false })).toContain('data-testid="sales-rules-summary"');
+    // Taux de commission et portefeuille : sections absentes sans paramétrage, présentes avec leurs données.
+    expect(value).not.toContain('data-testid="revenue-rates"');
+    const { commissionRates, portfolioRunoff } = await import("@/lib/sales/insights");
+    const rates = commissionRates(invoices, SALES_RULES, months);
+    const withRates = html({ view: "revenue", revenue: { ...revenue, rates, runoff: null } });
+    expect(withRates).toContain('data-testid="revenue-rates-strip"');
+    expect(withRates).toContain('data-testid="revenue-rates-chart"');
+    expect(withRates).not.toContain('data-testid="revenue-runoff"');
+    const ruled = { ...SALES_RULES, runoff: { line: "Crédit frais de gestion", projectColumn: "nom_du_client", scheduleColumn: "type_de_collecte", outstandingColumn: null } };
+    expect(portfolioRunoff(invoices, ruled, months)?.projects.unreadable).toBe(1);
+    const withRunoff = html({ view: "revenue", revenue: { ...revenue, rates, runoff: portfolioRunoff(invoices, ruled, months) } });
+    expect(withRunoff).toContain('data-testid="revenue-runoff-chart"');
+    expect(withRunoff).not.toContain('data-testid="revenue-outstanding-chart"');
+    expect(withRunoff).toContain('name="runoffLine"');
   });
 });
