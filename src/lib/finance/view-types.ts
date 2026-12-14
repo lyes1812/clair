@@ -1,6 +1,6 @@
 import type { RateLine, Runoff } from "@/lib/sales/insights";
 import type { SourceResolution } from "@/lib/sources";
-import type { RevenueReport, SalesRules } from "@/lib/sales/revenue";
+import type { RevenueComparison, RevenueReport, SalesRules } from "@/lib/sales/revenue";
 import type { SalesAnomaly } from "@/lib/sales/parser";
 import type { FinanceActuals, FinanceFormState, FinanceMapping, FinancePlan, FinanceProjectionMonth } from "./types";
 
@@ -16,7 +16,11 @@ export type FinanceViewId = typeof FINANCE_VIEWS[number]["id"];
 export type FinanceAction = (previous: FinanceFormState, form: FormData) => Promise<FinanceFormState>;
 // Onglet Chiffre d'affaires : chargé seulement quand il est affiché.
 export type FinanceRevenue = {
-  ledger: { filename: string; appliedAt: string | null; invoiceCount: number; firstDate: string | null; lastDate: string | null; anomalies: SalesAnomaly[]; anomalyCount: number } | null;
+  ledger: { filename: string; appliedAt: string | null; invoiceCount: number; firstDate: string | null; lastDate: string | null; anomalies: SalesAnomaly[]; anomalyCount: number;
+    /** Fichiers en vigueur (un par période). */
+    files?: { filename: string; invoiceCount: number; firstDate: string | null; lastDate: string | null }[] } | null;
+  /** Comparaison avec les mêmes mois de l'année précédente (null : aucune facture en vigueur). */
+  comparison?: RevenueComparison | null;
   report: RevenueReport | null;
   rules: { value: SalesRules; updatedAt: string } | null;
   columns: string[];

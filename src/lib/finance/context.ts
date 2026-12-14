@@ -9,7 +9,7 @@ import { buildFinanceProjection } from "./plans";
 import { getFinanceSettings } from "./store";
 import type { FinancePlan, FinanceRhMonth } from "./types";
 import { FINANCE_VIEWS, type FinanceRevenue, type FinanceViewId } from "./view-types";
-import { buildRevenue, distinctValues } from "@/lib/sales/revenue";
+import { buildRevenue, compareRevenue, coveredMonths, distinctValues } from "@/lib/sales/revenue";
 import { commissionRates, portfolioRunoff } from "@/lib/sales/insights";
 import { getSalesRules } from "@/lib/sales/rules-store";
 import { readSalesInvoices } from "@/lib/sales/store";
@@ -74,7 +74,9 @@ export async function loadFinanceContext(slug: string, query: FinanceQuery) {
     }
     const s = sales?.summary;
     revenue = {
-      ledger: sales && s ? { filename: sales.filename, appliedAt: sales.appliedAt?.toISOString() ?? null, invoiceCount: sales.invoices.length, firstDate: s.firstDate, lastDate: s.lastDate, anomalies: s.anomalies, anomalyCount: s.anomalyCount } : null,
+      ledger: sales && s ? { filename: sales.filename, appliedAt: sales.appliedAt?.toISOString() ?? null, invoiceCount: sales.invoices.length, firstDate: s.firstDate, lastDate: s.lastDate, anomalies: s.anomalies, anomalyCount: s.anomalyCount,
+        files: sales.files.map((f) => ({ filename: f.filename, invoiceCount: f.invoiceCount, firstDate: f.summary.firstDate, lastDate: f.summary.lastDate })) } : null,
+      comparison: sales ? compareRevenue(sales.invoices, salesRules?.value ?? null, shownMonths, coveredMonths(sales.files.map((f) => f.summary))) : null,
       report: sales ? buildRevenue(sales.invoices, salesRules?.value ?? null, shownMonths) : null,
       rules: salesRules ? { value: salesRules.value, updatedAt: salesRules.updatedAt.toISOString() } : null,
       columns, values,

@@ -23,7 +23,7 @@ export function SalesTable({ invoices, attributes, testid = "sales-invoices", to
           </thead>
           <tbody>
             {invoices.map((i) => (
-              <tr key={i.line}>
+              <tr key={`${"source" in i ? String(i.source) : ""}#${i.line}`}>
                 <td>{i.number}</td><td>{formatDate(i.date)}</td><td className="wrap">{i.customer}</td>
                 <td className="num">{formatEuros(i.htCents)}</td>
                 <td className="num">{i.vatCents === null ? nd : formatEuros(i.vatCents)}</td>
@@ -42,7 +42,7 @@ export function SalesTable({ invoices, attributes, testid = "sales-invoices", to
 export function SalesProfileLine({ profile }: { profile: SalesProfile }) {
   return (
     <p className="desc" data-testid="sales-profile">
-      {(Object.entries(profile.columns) as [SalesField, string][]).map(([f, col]) => `${SALES_FIELD_LABELS[f]} : « ${col} »`).join(" · ")}
+      {profile.sheet ? `Feuille « ${profile.sheet} » · ` : ""}{(Object.entries(profile.columns) as [SalesField, string][]).map(([f, col]) => `${SALES_FIELD_LABELS[f]} : « ${col} »`).join(" · ")}
       {profile.attributes.length ? ` · gardées comme attributs : ${profile.attributes.join(", ")}` : ""}
     </p>
   );

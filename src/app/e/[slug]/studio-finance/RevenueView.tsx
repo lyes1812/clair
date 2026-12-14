@@ -7,7 +7,7 @@ import { formatEuros } from "@/lib/money";
 import type { FinanceCell } from "@/lib/finance/types";
 import type { FinanceViewProps } from "@/lib/finance/view-types";
 import { VENTES_TERMS } from "@/lib/glossary/ventes";
-import { MAX_CONDITIONS, MAX_RULE_LINES, type RevenueRow, type SalesLineRule } from "@/lib/sales/revenue";
+import { MAX_ALIASES, MAX_CONDITIONS, MAX_RULE_LINES, type CompareRow, type RevenueComparison, type RevenueRow, type SalesLineRule } from "@/lib/sales/revenue";
 import type { RateLine, Runoff } from "@/lib/sales/insights";
 import { ActionForm } from "../studio-rh/hypotheses/ActionForm";
 import { Tile } from "../studio-rh/masse-salariale/components";
@@ -119,6 +119,57 @@ function RunoffSection({ p, o }: { p: FinanceViewProps; o: Runoff }) {
   </section>;
 }
 
+const pctText = (share: number | null) => (share === null ? "n.d." : `${share > 0 ? "+" : share < 0 ? "−" : ""}${Math.abs(share * 100).toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`);
+const trendOf = (r: CompareRow) => (r.gap.cents === null || r.gap.cents === 0 ? undefined : r.gap.cents > 0 ? "up" : "down");
+const monthList = (ms: string[]) => ms.map(formatMonth).join(", ");
+
+// Comparaison N / N-1 : mêmes mois, mêmes règles, fichiers en vigueur. L'année N-1 complète est donnée pour mémoire.
+function ComparisonSection({ p, c }: { p: FinanceViewProps; c: RevenueComparison }) {
+  const months = c.months;
+  const period = months.length === 12 ? `l'année` : `${formatMonth(months[0])} → ${formatMonth(months[months.length - 1])}`;
+  const rows = [...(c.lines ?? []), c.total];
+  const head = <tr><th scope="col">Ligne d&apos;activité</th><th scope="col" className="num">{c.year}</th><th scope="col" className="num">{c.previousYear} (mêmes mois)</th><th scope="col" className="num">Écart</th><th scope="col" className="num">Écart %</th><th scope="col" className="num">{c.previousYear} complet</th></tr>;
+  const line = (r: CompareRow, total = false) => <tr key={r.key} className={total ? "finance-result" : undefined}><th scope="row">{r.label}</th><td className="num"><Amount cell={r.currentTotal} /></td><td className="num"><Amount cell={r.previousTotal} /></td><td className="num"><Amount cell={r.gap} signed /></td><td className="num">{pctText(r.gapShare)}</td><td className="num"><Amount cell={r.previousFullYear} /></td></tr>;
+  const shortMonths = months.map((m) => formatMonth(m).split(" ")[0]);
+  return <section className="panel finance-section" data-testid="revenue-compare">
+    <h2>Comparaison avec {c.previousYear}<GlossaryLink slug={p.slug} term={VENTES_TERMS.comparaison} /></h2>
+    <p className="desc">Mêmes mois des deux années ({period}), mêmes correspondances. Les montants {c.previousYear} viennent des fichiers de factures en vigueur ; un mois qu&apos;aucun fichier ne couvre est n.d.</p>
+    {c.uncovered.previous.length ? <p className="notice" data-testid="revenue-compare-uncovered">n.d. — aucun fichier en vigueur pour {monthList(c.uncovered.previous)}. <a href={`/e/${p.slug}/donnees/sales`}>Déposer les factures {c.previousYear}</a>.</p> : null}
+    <dl className="facts ms-tiles four finance-kpis" data-testid="revenue-compare-kpis">
+      <Tile testid="revenue-compare-ht" label={`CA HT ${c.year}`} main value={<Amount cell={c.total.currentTotal} />} nd={c.total.currentTotal.cents === null} trend={trendOf(c.total)}
+        compare={<span className="tile-foot">{c.previousYear} mêmes mois : <Amount cell={c.total.previousTotal} /> · {pctText(c.total.gapShare)}</span>} />
+      <Tile testid="revenue-compare-gap" label="Écart de CA HT" value={<Amount cell={c.total.gap} signed />} nd={c.total.gap.cents === null} ndLong compare={<span className="tile-foot">{c.year} − {c.previousYear}, sur les mêmes mois</span>} />
+      <Tile testid="revenue-compare-volume" label={`Volume d'affaires ${c.year}`} value={c.volume ? <Amount cell={c.volume.currentTotal} /> : "n.d."} nd={!c.volume || c.volume.currentTotal.cents === null} ndLong trend={c.volume ? trendOf(c.volume) : undefined}
+        compare={<span className="tile-foot">{c.volume ? <>{c.previousYear} mêmes mois : <Amount cell={c.volume.previousTotal} /> · {pctText(c.volume.gapShare)}</> : "aucune colonne de volume choisie"}</span>} />
+      <Tile testid="revenue-compare-full" label={`CA HT ${c.previousYear} complet`} value={<Amount cell={c.total.previousFullYear} />} nd={c.total.previousFullYear.cents === null} ndLong compare={<span className="tile-foot">douze mois, pour mémoire</span>} />
+    </dl>
+    <BarChart testid="revenue-compare-chart" label={`Chiffre d'affaires HT par mois, ${c.year} et ${c.previousYear}`} categories={shortMonths} categoryTitles={months.map(formatMonth)} unit="eur" mode="grouped"
+      series={[
+        { key: "previous", name: String(c.previousYear), color: "var(--chart-4)", values: months.map((m) => c.total.previous[m].cents), reasons: months.map((m) => c.total.previous[m].reason) },
+        { key: "current", name: String(c.year), color: "var(--chart-1)", values: months.map((m) => c.total.current[m].cents), reasons: months.map((m) => c.total.current[m].reason) },
+      ]} />
+    <div className="table-wrap scroll" tabIndex={0} role="region" aria-label={`Comparaison ${c.year} et ${c.previousYear} par ligne d'activité`}>
+      <table className="data-table sticky sticky-first finance-table" data-testid="revenue-compare-table">
+        <thead>{head}</thead>
+        <tbody>{rows.map((r) => line(r, r === c.total))}{c.volume ? line(c.volume) : null}</tbody>
+      </table>
+    </div>
+    {c.lines ? null : <p className="notice">n.d. — aucune correspondance de lignes d&apos;activité : seul le total est comparé.</p>}
+    <Detail label="Détail par mois et par ligne">
+      <div className="table-wrap scroll" tabIndex={0} role="region" aria-label="Comparaison mensuelle par ligne d'activité">
+        <table className="data-table sticky sticky-first finance-table" data-testid="revenue-compare-months">
+          <thead><tr><th scope="col">Ligne d&apos;activité</th><th scope="col">Année</th>{months.map((m) => <th scope="col" className="num" key={m}>{formatMonth(m).split(" ")[0]}</th>)}<th scope="col" className="num">Cumul</th></tr></thead>
+          <tbody>{[...rows, ...(c.volume ? [c.volume] : [])].flatMap((r) => [
+            <tr key={`${r.key}-n`} className={r === c.total ? "finance-result" : undefined}><th scope="row" rowSpan={3}>{r.label}</th><td>{c.year}</td>{months.map((m) => <td className="num" key={m}><Amount cell={r.current[m]} /></td>)}<td className="num"><Amount cell={r.currentTotal} /></td></tr>,
+            <tr key={`${r.key}-p`}><td>{c.previousYear}</td>{months.map((m) => <td className="num" key={m}><Amount cell={r.previous[m]} /></td>)}<td className="num"><Amount cell={r.previousTotal} /></td></tr>,
+            <tr key={`${r.key}-g`}><td>Écart</td>{months.map((m) => <td className="num" key={m}><Amount cell={r.current[m].cents === null || r.previous[m].cents === null ? nd(r.current[m].reason ?? r.previous[m].reason ?? "n.d.") : { cents: r.current[m].cents! - r.previous[m].cents!, reason: null }} signed /></td>)}<td className="num"><Amount cell={r.gap} signed /></td></tr>,
+          ])}</tbody>
+        </table>
+      </div>
+    </Detail>
+  </section>;
+}
+
 function RulesForm({ p }: { p: FinanceViewProps }) {
   const r = p.revenue!;
   const rules = r.rules?.value;
@@ -149,6 +200,15 @@ function RulesForm({ p }: { p: FinanceViewProps }) {
       <div className="field-row"><label htmlFor="sales-geo-column">Colonne du pays</label><select className="select" id="sales-geo-column" name="geoColumn" defaultValue={rules?.geoColumn ?? ""} data-keep>{options}</select></div>
       <div className="field-row"><label htmlFor="sales-domestic">Valeurs comptées en France</label><input className="input" id="sales-domestic" name="domestic" defaultValue={rules?.domestic.join(", ") ?? ""} placeholder="FR, RE, GF…" maxLength={300} /></div>
     </div>
+    <h3>Colonnes équivalentes d&apos;un fichier à l&apos;autre (facultatif)</h3>
+    <p className="desc">Quand deux exports nomment autrement la même colonne (par exemple « Encours de projet » et « somme »), la première est lue comme la seconde. Les majuscules et les accents sont déjà ignorés, dans les colonnes comme dans les valeurs.</p>
+    <div className="table-wrap" data-testid="sales-rules-aliases"><table className="data-table">
+      <thead><tr><th scope="col">Colonne du fichier</th><th scope="col">lue comme</th></tr></thead>
+      <tbody>{Array.from({ length: Math.min(MAX_ALIASES, (rules?.aliases?.length ?? 0) + 2) }, (_, i) => {
+        const a = rules?.aliases?.[i];
+        return <tr key={i}><td><select className="select" name={`alias-${i}-from`} defaultValue={a?.from ?? ""} data-keep aria-label={`Colonne équivalente ${i + 1}`}>{options}</select></td><td><select className="select" name={`alias-${i}-to`} defaultValue={a?.to ?? ""} data-keep aria-label={`Lue comme, ligne ${i + 1}`}>{options}</select></td></tr>;
+      })}</tbody>
+    </table></div>
     <h3>Portefeuille en remboursement (facultatif)<GlossaryLink slug={p.slug} term={VENTES_TERMS.extinction} /></h3>
     <div className="inline-form" data-testid="sales-rules-runoff">
       <div className="field-row"><label htmlFor="sales-runoff-line">Ligne facturée à chaque échéance</label><select className="select" id="sales-runoff-line" name="runoffLine" defaultValue={rules?.runoff?.line ?? ""} data-keep><option value="">—</option>{(rules?.lines ?? []).map((l) => <option key={l.label} value={l.label}>{l.label}</option>)}</select></div>
@@ -166,6 +226,7 @@ function RulesSummary({ p }: { p: FinanceViewProps }) {
     {rules.lines.map((l) => <li key={l.label}><strong>{l.label}</strong> : {l.when.map((c) => `${c.column} = « ${c.value} »`).join(" et ")}{l.volume ? " · dans le volume" : ""}</li>)}
     <li>Volume d&apos;affaires : {rules.volumeColumn ? `colonne « ${rules.volumeColumn} »` : "non suivi"}</li>
     <li>France / export : {rules.geoColumn ? `colonne « ${rules.geoColumn} », France = ${rules.domestic.join(", ")}` : "non suivi"}</li>
+    <li>Colonnes équivalentes : {rules.aliases?.length ? rules.aliases.map((a) => `« ${a.from} » lue comme « ${a.to} »`).join(" ; ") : "aucune"}</li>
     <li>Portefeuille en remboursement : {rules.runoff ? `« ${rules.runoff.line} », projet « ${rules.runoff.projectColumn} », échéance « ${rules.runoff.scheduleColumn} »${rules.runoff.outstandingColumn ? `, capital restant dû « ${rules.runoff.outstandingColumn} »` : ""}` : "non suivi"}</li>
   </ul>;
 }
@@ -188,13 +249,15 @@ export function RevenueView({ p }: { p: FinanceViewProps }) {
   const maxShare = Math.max(0, ...rep.customers.map((c) => c.share ?? 0));
   const lines = rep.lines ? [...rep.lines, ...(rep.unclassified && rep.unclassified.count ? [rep.unclassified] : [])] : null;
   return <>
-    <p className="desc" data-testid="revenue-source">Factures en vigueur : {r.ledger.filename} · {r.ledger.invoiceCount} facture(s) du {formatDate(r.ledger.firstDate)} au {formatDate(r.ledger.lastDate)}{r.ledger.appliedAt ? ` · appliqué le ${formatDate(r.ledger.appliedAt.slice(0, 10))}` : ""}. <a href={salesHref}>Voir les factures</a>.<GlossaryLink slug={p.slug} term={VENTES_TERMS.caFacture} /></p>
+    <p className="desc" data-testid="revenue-source">Factures en vigueur : {(r.ledger.files?.length ?? 0) > 1 ? r.ledger.files!.map((f) => `${f.filename} (${f.invoiceCount} facture(s), ${formatDate(f.firstDate)} → ${formatDate(f.lastDate)})`).join(" + ") : r.ledger.filename} · {r.ledger.invoiceCount} facture(s) du {formatDate(r.ledger.firstDate)} au {formatDate(r.ledger.lastDate)}{r.ledger.appliedAt ? ` · appliqué le ${formatDate(r.ledger.appliedAt.slice(0, 10))}` : ""}. <a href={salesHref}>Voir les factures</a>.<GlossaryLink slug={p.slug} term={VENTES_TERMS.caFacture} /></p>
     <dl className="facts ms-tiles four finance-kpis" data-testid="revenue-kpis">
       <Tile testid="revenue-kpi-ht" label="CA facturé HT" main value={<Amount cell={rep.ht.total} />} nd={rep.ht.total.cents === null} sparkline={months.map((m) => rep.ht.months[m].cents)} compare={<span className="tile-foot">{rep.invoiceCount} facture(s)</span>} />
       <Tile testid="revenue-kpi-volume" label="Volume d'affaires" value={rep.volume ? <Amount cell={rep.volume.total.total} /> : "n.d."} nd={!rep.volume || rep.volume.total.total.cents === null} ndLong compare={<span className="tile-foot">{rep.volume ? `colonne « ${rep.volume.column} »` : "aucune colonne de volume choisie"}</span>} />
       <Tile testid="revenue-kpi-rate" label="Taux de commission" value={blended === null ? "n.d." : rate(blended)} nd={blended === null} ndLong compare={<span className="tile-foot">{blended === null ? "aucune ligne comptée dans le volume" : "CA ÷ volume des lignes comptées dans le volume"}</span>} />
       <Tile testid="revenue-kpi-runoff" label="Frais attendus sur 12 mois" value={r.runoff ? <Money cents={r.runoff.projectedHorizonCents} /> : "n.d."} nd={!r.runoff} ndLong compare={<span className="tile-foot">{r.runoff ? `portefeuille actuel, sans nouveau projet` : "portefeuille en remboursement non paramétré"}</span>} />
     </dl>
+
+    {r.comparison ? <ComparisonSection p={p} c={r.comparison} /> : null}
 
     <section className="panel finance-section">
       <h2>CA facturé HT par ligne d&apos;activité</h2>

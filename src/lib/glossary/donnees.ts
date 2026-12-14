@@ -170,7 +170,8 @@ export const GLOSSARY_DONNEES: GlossaryEntry[] = [
     definition: [
       "Export du logiciel de facturation en CSV ou XLSX, une ligne par facture. Colonnes reconnues sur la ligne d'en-tête : n° de facture, date de facture, client et montant HT (obligatoires), TVA et montant TTC (si disponibles). Toutes les autres colonnes sont gardées telles quelles comme attributs de la facture : elles servent aux correspondances du chiffre d'affaires (ligne d'activité, volume d'affaires, France ou export).",
       "Refus du fichier entier : n° de facture présent deux fois, date ou montant illisible, client absent. Clair ne choisit jamais entre deux lignes. Signalé sans corriger : une facture où HT + TVA diffère du TTC de plus d'un centime ; un écart d'un centime est compté comme arrondi de TVA.",
-      "Un seul fichier est en vigueur : appliquer un dépôt remplace le précédent. Le fichier brut est conservé chiffré.",
+      "Classeur XLSX : la feuille lue est la première, dans l'ordre du classeur, dont l'en-tête porte les colonnes obligatoires ; son nom est donné dans le compte rendu de lecture, avec les autres feuilles au même en-tête laissées de côté.",
+      "Plusieurs fichiers peuvent être en vigueur ensemble s'ils couvrent des périodes distinctes (un export par exercice, par exemple). La période d'un fichier va du mois de sa première facture au mois de sa dernière ; appliquer un dépôt remplace les fichiers dont la période chevauche la sienne. Le fichier brut est conservé chiffré.",
     ].join("\n\n"),
   },
   {

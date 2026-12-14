@@ -9,7 +9,7 @@ const sync = await import("@/lib/connectors/sync");
 const { importSalesFiles } = await import("@/lib/sales/import");
 const { readSalesInvoices } = await import("@/lib/sales/store");
 const { getSalesRules, saveSalesRules } = await import("@/lib/sales/rules-store");
-const { SALES_ROWS, SALES_RULES, salesCsv, salesXlsx } = await import("@/lib/sales/fixture");
+const { SALES_ROWS, SALES_RULES, priorXlsx, salesCsv, salesXlsx } = await import("@/lib/sales/fixture");
 type SalesSyncSummary = import("@/lib/sales/import").SalesSyncSummary;
 
 // Dépôt des factures clients fictives (6 factures, CA HT 925,00 €) : aperçu, application, remplacement, isolement des espaces.
@@ -61,6 +61,18 @@ describe("dépôt des factures clients", () => {
     const now = await readSalesInvoices(A);
     expect(now).toMatchObject({ syncId: xlsx, pending: false });
     expect(now!.invoices.reduce((t, i) => t + i.htCents, 0)).toBe(92_500);
+  });
+
+  it("fichier d'une autre période : en vigueur avec le précédent, sans le remplacer ; les deux sont lus ensemble", async () => {
+    const before = (await readSalesInvoices(A))!;
+    const prior = await importSalesFiles(A, [{ filename: "ventes-2025.xlsx", bytes: await priorXlsx() }], actor);
+    expect((await sync.getSync(A, prior))!.summary).toMatchObject({ replaces: [], invoiceCount: 4, htCents: 100_000, profile: { sheet: "Extraction 2025" } });
+    await sync.applySync(A, prior, actor);
+    const both = (await readSalesInvoices(A))!;
+    expect(both.files.map((f) => [f.filename, f.invoiceCount])).toEqual([["ventes-2025.xlsx", 4], [before.filename, 6]]);
+    expect(both.summary).toMatchObject({ invoiceCount: 10, htCents: 192_500, firstDate: "2025-01-10", lastDate: "2026-02-28" });
+    expect(both.invoices.map((i) => i.source)).toEqual([...Array(4).fill("ventes-2025.xlsx"), ...Array(6).fill(before.filename)]);
+    expect((await sync.getSync(A, before.syncId))!.status).toBe("applied");
   });
 
   it("correspondances enregistrées par espace, isolées de l'autre espace", async () => {
