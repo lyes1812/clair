@@ -24,7 +24,7 @@ export type ContributorRanking = {
   previousCount: number;
 };
 /** null : mois N ou N-1 non couverts par un fichier de factures (comparaison impossible). */
-export type Contributors = { year: number; rankings: ContributorRanking[] } | { year: number; rankings: null; reason: string };
+export type Contributors = { year: number; previousYear: number; rankings: ContributorRanking[] } | { year: number; previousYear: number; rankings: null; reason: string };
 
 const shiftYear = (m: string, d: number) => `${Number(m.slice(0, 4)) + d}${m.slice(4)}`;
 
@@ -33,13 +33,14 @@ function ranks(totals: Map<string, number>) {
   return new Map(sorted.map(([customer], i) => [customer, i + 1]));
 }
 
-export function buildContributors(input: { invoices: SalesInvoice[]; rules: SalesRules | null; months: string[]; covered: Set<string>; categories: RevenueCategory[]; top: number }): Contributors | null {
+export function buildContributors(input: { invoices: SalesInvoice[]; rules: SalesRules | null; months: string[]; covered: Set<string>; categories: RevenueCategory[]; top: number; offset?: number }): Contributors | null {
   const { invoices, rules, months, covered, categories, top } = input;
+  const offset = input.offset ?? -1;
   if (!months.length || !rules?.pilot) return null;
   const year = Number(months[0].slice(0, 4));
-  const previous = months.map((m) => shiftYear(m, -1));
+  const previous = months.map((m) => shiftYear(m, offset));
   const missing = [...months, ...previous].filter((m) => !covered.has(m));
-  if (missing.length) return { year, rankings: null, reason: `Aucun fichier de factures en vigueur ne couvre ${missing.map((m) => `${m.slice(5, 7)}/${m.slice(0, 4)}`).join(", ")}.` };
+  if (missing.length) return { year, previousYear: year + offset, rankings: null, reason: `Aucun fichier de factures en vigueur ne couvre ${missing.map((m) => `${m.slice(5, 7)}/${m.slice(0, 4)}`).join(", ")}.` };
   const cur = new Set(months);
   const prev = new Set(previous);
   const rankings = categories.filter((c) => REVENUE_CATEGORIES.some((x) => x.id === c)).map((category): ContributorRanking => {
@@ -65,5 +66,5 @@ export function buildContributors(input: { invoices: SalesInvoice[]; rules: Sale
     }));
     return { category, lines, rows, currentTotal, previousTotal, currentCount: rn.size, previousCount: rp.size };
   });
-  return { year, rankings };
+  return { year, previousYear: year + offset, rankings };
 }

@@ -85,6 +85,10 @@ export type PilotInput = {
   /** Portefeuille en remboursement calculé sur toutes les factures de la période (null : non paramétré). */
   runoff: Runoff | null;
   horizon?: number;
+  /** Année de comparaison, en écart à l'année analysée (−1 par défaut). */
+  offset?: number;
+  /** false : le budget de CA des Réglages est ignoré (budget choisi dans les filtres, ou aucun). */
+  rulesBudget?: boolean;
 };
 
 export function buildPilot(input: PilotInput): PilotDashboard | null {
@@ -93,13 +97,13 @@ export function buildPilot(input: PilotInput): PilotDashboard | null {
   const inPeriod = input.invoices.filter((inv) => months.includes(monthOf(inv.date)));
   const { kept, left } = filterByActivity(input.invoices, rules, activity);
   const leftInPeriod = left.filter((inv) => months.includes(monthOf(inv.date)));
-  const comparison = compareRevenue(kept, rules, months, covered)!;
+  const comparison = compareRevenue(kept, rules, months, covered, input.offset ?? -1)!;
   const asOf = inPeriod.reduce<string | null>((a, inv) => (a === null || inv.date > a ? inv.date : a), null);
 
   // Carte 2 : budget sur les mêmes mois ; le budget n'est saisi que pour le CA total.
   let budget: PilotDashboard["budget"];
   const year = months.length ? Number(months[0].slice(0, 4)) : null;
-  const rb = rules?.budget && rules.budget.year === year ? rules.budget : null;
+  const rb = input.rulesBudget !== false && rules?.budget && rules.budget.year === year ? rules.budget : null;
   if (rb) {
     // Budget par catégorie (Réglages du CA) : sous un filtre d'activité, seules les catégories dont les lignes relèvent de cette
     // activité sont retenues (Crédit = frais de services + frais de gestion, Dons = Dons).

@@ -87,3 +87,14 @@
 .tile-foot b.trend-good { color: color-mix(in srgb, var(--good) 85%, #000); }
 .tile-foot b.trend-bad { color: var(--bad); }
 .revenue-subtabs { margin-bottom: 16px; }
+/* Onglet CA › Analyses : étiquettes en noir, tendance fléchée (vert hausse, rouge baisse), seconde ligne par activité. */
+.revenue-kpis-plain .ms-tile dd { color: var(--ink); }
+.revenue-kpis-lines.facts.ms-tiles { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-top: 12px; }
+.revenue-trend { font-weight: 600; white-space: nowrap; }
+.revenue-trend.trend-good { color: color-mix(in srgb, var(--good) 85%, #000); }
+.revenue-trend.trend-bad { color: var(--bad); }
+.revenue-trend.big { font-size: inherit; }
+.revenue-kpi-part { display: block; margin-top: 2px; }
+.finance-table.compact th, .finance-table.compact td { padding-top: 6px; padding-bottom: 6px; }
+.revenue-trend.big b.trend-good { color: color-mix(in srgb, var(--good) 85%, #000); }
+.revenue-trend.big b.trend-bad { color: var(--bad); }

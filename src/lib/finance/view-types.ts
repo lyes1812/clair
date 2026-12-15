@@ -42,6 +42,10 @@ export type FinanceRevenue = {
   activity?: ActivityFilter;
   /** Sous-onglet affiché : tableau de bord de pilotage ou analyses détaillées. */
   tab?: "pilotage" | "analyses";
+  /** Années présentes dans les factures, année de comparaison retenue, budget des Réglages retenu ou non. */
+  salesYears?: number[];
+  compareYear?: number;
+  rulesBudget?: boolean;
 };
 export type FinanceViewProps = {
   slug: string;

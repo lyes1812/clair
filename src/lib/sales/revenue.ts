@@ -557,22 +557,22 @@ const sumCells = (cells: FinanceCell[]): FinanceCell => {
   return value(cells.reduce((t, c) => t + c.cents!, 0));
 };
 
-export function compareRevenue(invoices: SalesInvoice[], rules: SalesRules | null, months: string[], covered: Set<string>): RevenueComparison | null {
+export function compareRevenue(invoices: SalesInvoice[], rules: SalesRules | null, months: string[], covered: Set<string>, offset = -1): RevenueComparison | null {
   if (!months.length) return null;
   const year = Number(months[0].slice(0, 4));
-  const previousMonths = months.map((m) => shiftYear(m, -1));
-  const fullPrevious = Array.from({ length: 12 }, (_, i) => `${year - 1}-${String(i + 1).padStart(2, "0")}`);
+  const previousMonths = months.map((m) => shiftYear(m, offset));
+  const fullPrevious = Array.from({ length: 12 }, (_, i) => `${year + offset}-${String(i + 1).padStart(2, "0")}`);
   const cur = buildRevenue(invoices, rules, months);
   const prev = buildRevenue(invoices, rules, [...new Set([...previousMonths, ...fullPrevious])]);
   const outside = (m: string) => nd(`Aucun fichier de factures en vigueur ne couvre ${m.slice(5, 7)}/${m.slice(0, 4)}.`);
   const row = (key: string, label: string, c: RevenueRow | undefined, p: RevenueRow | undefined, absent: string): CompareRow => {
     const cell = (r: RevenueRow | undefined, m: string) => (!covered.has(m) ? outside(m) : r ? r.months[m] : nd(absent));
     const current = Object.fromEntries(months.map((m) => [m, cell(c, m)]));
-    const previous = Object.fromEntries(months.map((m) => [m, cell(p, shiftYear(m, -1))]));
+    const previous = Object.fromEntries(months.map((m) => [m, cell(p, shiftYear(m, offset))]));
     const currentTotal = sumCells(months.map((m) => current[m]));
     const previousTotal = sumCells(months.map((m) => previous[m]));
     const gap = currentTotal.cents === null || previousTotal.cents === null
-      ? nd(currentTotal.cents === null ? `${year} : ${currentTotal.reason}` : `${year - 1} : ${previousTotal.reason}`)
+      ? nd(currentTotal.cents === null ? `${year} : ${currentTotal.reason}` : `${year + offset} : ${previousTotal.reason}`)
       : value(currentTotal.cents - previousTotal.cents);
     const gapShare = gap.cents !== null && previousTotal.cents !== null && previousTotal.cents > 0 ? gap.cents / previousTotal.cents : null;
     return { key, label, current, previous, currentTotal, previousTotal, gap, gapShare, previousFullYear: sumCells(fullPrevious.map((m) => cell(p, m))) };
@@ -584,7 +584,7 @@ export function compareRevenue(invoices: SalesInvoice[], rules: SalesRules | nul
   }
   const volume = cur.volume && prev.volume ? row("volume", "Volume d'affaires", cur.volume.total, prev.volume.total, "Volume non suivi") : null;
   return {
-    year, previousYear: year - 1, months,
+    year, previousYear: year + offset, months,
     total: row("ht", "Chiffre d'affaires HT", cur.ht, prev.ht, "Aucune facture"),
     lines, volume,
     customers: {
@@ -593,12 +593,12 @@ export function compareRevenue(invoices: SalesInvoice[], rules: SalesRules | nul
     },
     launches: cur.launches && prev.launches ? (() => {
       const current = Object.fromEntries(months.map((m) => [m, covered.has(m) ? cur.launches!.byMonth[m] : null]));
-      const previous = Object.fromEntries(months.map((m) => { const pm = shiftYear(m, -1); return [m, covered.has(pm) ? prev.launches!.byMonth[pm] : null]; }));
+      const previous = Object.fromEntries(months.map((m) => { const pm = shiftYear(m, offset); return [m, covered.has(pm) ? prev.launches!.byMonth[pm] : null]; }));
       const total = (r: Record<string, number | null>) => (Object.values(r).some((v) => v === null) ? null : Object.values(r).reduce<number>((t, v) => t + v!, 0));
       const count = (_rep: RevenueReport, label: string, m: string) => invoices.filter((inv) => inv.date.startsWith(m) && classify(inv, rules!) === label).length;
       const lines: LaunchLine[] = cur.launches!.lines.map((l) => {
         const lc = Object.fromEntries(months.map((m) => [m, covered.has(m) ? count(cur, l.label, m) : null]));
-        const lp = Object.fromEntries(months.map((m) => { const pm = shiftYear(m, -1); return [m, covered.has(pm) ? count(prev, l.label, pm) : null]; }));
+        const lp = Object.fromEntries(months.map((m) => { const pm = shiftYear(m, offset); return [m, covered.has(pm) ? count(prev, l.label, pm) : null]; }));
         const vc = cur.volume?.rows.find((r) => r.label === l.label);
         const vp = prev.volume?.rows.find((r) => r.label === l.label);
         return { label: l.label, current: lc, previous: lp, currentTotal: total(lc), previousTotal: total(lp), volume: cur.volume && prev.volume ? row(`volume-${l.label}`, l.label, vc, vp, "Volume non suivi") : null };

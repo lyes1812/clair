@@ -4,6 +4,7 @@ import { barDomain, barLayout, niceTicks, type Bar } from "./scale";
 import { colorOf, Frame, Legend, NdPattern, onColor, TipBox, useRoving, useWidth, type ChartSeries, type Tip } from "./shared";
 import { axisLabelWidth, axisTexts, chartUnitText, unitFormat, type UnitName } from "./units";
 import { useMoneyUnit } from "@/components/CurrencyPreference";
+import { formatMoneyDisplay } from "@/lib/money-display";
 
 export type BarChartProps = {
   testid: string;
@@ -16,6 +17,8 @@ export type BarChartProps = {
   mode?: "grouped" | "stacked"; // mode initial
   toggle?: boolean; // boutons « Empiler / Désempiler »
   height?: number;
+  /** Empilé : total de chaque colonne écrit au-dessus, en k€. */
+  stackTotals?: boolean;
   note?: string;
 };
 
@@ -142,6 +145,13 @@ export function BarChart(p: BarChartProps) {
             {labelBars && lay.bars.map((b) => (mode === "grouped" || b.h >= 14) && b.v !== 0 ? (
               <text key={`l${b.cat}-${b.ser}`} x={b.x + b.w / 2} y={mode === "grouped" ? (b.v >= 0 ? b.y - 4 : b.y + b.h + 11) : b.y + b.h / 2} textAnchor="middle" dominantBaseline={mode === "grouped" ? undefined : "middle"} className="val" style={mode === "grouped" ? undefined : { fill: onColor(colorOf(visible[b.ser].i, visible[b.ser].s.color)) }}>{labelFmt(b.v)}</text>
             ) : null)}
+            {p.stackTotals && mode === "stacked" && Array.from({ length: nCat }, (_, c) => {
+              const col = lay.bars.filter((b) => b.cat === c);
+              if (!col.length) return null;
+              const total = col.reduce((t, b) => t + b.v, 0);
+              const y = Math.min(...col.map((b) => b.y));
+              return <text key={`t${c}`} x={c * lay.band + lay.band / 2} y={y - 4} textAnchor="middle" className="val stack-total">{formatMoneyDisplay(total, "keur")}</text>;
+            })}
             {Array.from({ length: nCat }, (_, c) => (
               <rect key={`hit${c}`} x={c * lay.band} y={-top} width={lay.band} height={plotH + top + bottom - 4} fill="transparent" tabIndex={rov.tab(c)} onKeyDown={rov.onKeyDown} aria-label={aria(c)} className="hit"
                 onMouseEnter={() => { setTip(tipFor(c)); setFocus(c); }} onMouseMove={() => setTip(tipFor(c))} onMouseLeave={() => setFocus(null)}
