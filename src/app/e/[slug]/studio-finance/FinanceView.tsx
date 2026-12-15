@@ -12,7 +12,7 @@ import { FINANCE_VIEWS, type FinanceViewProps } from "@/lib/finance/view-types";
 import { ActionForm } from "../studio-rh/hypotheses/ActionForm";
 import { Field } from "../studio-rh/hypotheses/shared";
 import { FinancePlanGrid } from "./FinancePlanGrid";
-import { RevenueSettings, RevenueView } from "./RevenueView";
+import { RevenueSettings, RevenueSynthesis, RevenueView } from "./RevenueView";
 import { PilotBoard } from "./PilotBoard";
 import { ReadDetails, Tile } from "../studio-rh/masse-salariale/components";
 
@@ -179,8 +179,9 @@ function RevenueTabs({ p }: { p: FinanceViewProps }) {
     <nav className="tabs revenue-subtabs" aria-label="Chiffre d'affaires" data-testid="revenue-subtabs">
       <a href={href(p, { ...extra, ca: null })} aria-current={tab === "pilotage" ? "page" : undefined}>Tableau de bord</a>
       <a href={href(p, { ...extra, ca: "analyses", demo: null })} aria-current={tab === "analyses" ? "page" : undefined}>Analyses</a>
+      <a href={href(p, { ...extra, ca: "synthese", demo: null })} aria-current={tab === "synthese" ? "page" : undefined} data-testid="revenue-tab-synthese">Synthèse</a>
     </nav>
-    {tab === "analyses" ? <RevenueView p={p} /> : <PilotBoard p={p} />}
+    {tab === "analyses" ? <RevenueView p={p} /> : tab === "synthese" ? <RevenueSynthesis p={p} /> : <PilotBoard p={p} />}
   </>;
 }
 

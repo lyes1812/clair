@@ -308,6 +308,20 @@ describe("Studio Finance › Chiffre d'affaires — factures fictives", () => {
     // Mises en service : janvier-février 2026 = 2 dossiers (F-001 prêt, F-003 don) contre 2 en 2025 (P-101, P-103).
     expect(value).toContain('data-testid="revenue-launches-chart"');
     expect(value).toMatch(/data-testid="revenue-launches-total"[\s\S]*?<dd>2<\/dd>/);
+    // Synthèse (direction, lecteur) : mêmes étiquettes et chiffres, courbe N / N-1, objectif et mises en service ; aucun réglage.
+    const synth = html({ view: "revenue", canAdmin: false, canEdit: false, revenue: { ...revenue, tab: "synthese" as const } });
+    expect(synth).toContain('data-testid="revenue-synthesis"');
+    expect(synth).toMatch(/data-testid="revenue-kpi-growth"[\s\S]*?class="revenue-trend big"><b class="trend-good">▲ <\/b>\+32,1 %/);
+    expect(synth).toContain('data-testid="synthesis-seasonality"');
+    expect(synth).toContain('data-testid="synthesis-lines-table"');
+    expect(synth).toContain('data-testid="synthesis-bridge-chart"');
+    // Marges : aucun coût dans les factures, donc n.d. avec la raison, jamais un taux inventé.
+    expect(synth).toMatch(/data-testid="synthesis-margin-global"[\s\S]*?n\.d\.[\s\S]*?coûts par activité non chargés/);
+    expect(synth).toContain('data-testid="synthesis-gauge"');
+    expect(synth).toMatch(/data-testid="synthesis-launches-total"[\s\S]*?<dd>2<\/dd>/);
+    expect(synth).toContain('aria-current="page" data-testid="revenue-tab-synthese"');
+    expect(synth).not.toContain('data-testid="revenue-settings-link"');
+    expect(synth).toContain('data-testid="synthesis-periods"');
     // Charte de l'espace : variables posées sur l'onglet, année en cours / précédente.
     const themed = html({ view: "revenue", revenue: { ...revenue, rules: { ...revenue.rules, value: { ...rules, colors: { series: ["#0000ff"], up: null, down: null, current: "#00aa00", previous: "#ff8800" } } } } });
     expect(themed).toContain('data-testid="revenue-theme-custom"');

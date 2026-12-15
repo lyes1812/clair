@@ -1,5 +1,6 @@
 // Top contributeurs : clients qui apportent le plus de CA HT, par catégorie de revenu, N contre N-1 aux mêmes mois.
-import { classify, REVENUE_CATEGORIES, type RevenueCategory, type SalesRules } from "./revenue";
+import { amountOf } from "./parser";
+import { attr, classify, REVENUE_CATEGORIES, type RevenueCategory, type SalesRules } from "./revenue";
 import type { SalesInvoice } from "./parser";
 
 export type Contributor = {
@@ -11,6 +12,8 @@ export type Contributor = {
   previousRank: number | null;
   /** Part du CA de la catégorie sur N ; null si le total N n'est pas positif. */
   share: number | null;
+  /** Volume N (colonne de volume des Réglages) ; null : colonne non choisie ou une valeur illisible. */
+  currentVolumeCents: number | null;
 };
 export type ContributorRanking = {
   category: RevenueCategory;
@@ -47,6 +50,7 @@ export function buildContributors(input: { invoices: SalesInvoice[]; rules: Sale
     const lines = rules.pilot!.lines.filter((l) => l.category === category).map((l) => l.label);
     const n = new Map<string, number>();
     const p = new Map<string, number>();
+    const vol = new Map<string, number | null>();
     for (const inv of invoices) {
       const m = inv.date.slice(0, 7);
       const target = cur.has(m) ? n : prev.has(m) ? p : null;
@@ -54,6 +58,11 @@ export function buildContributors(input: { invoices: SalesInvoice[]; rules: Sale
       const label = classify(inv, rules);
       if (!label || !lines.includes(label)) continue;
       target.set(inv.customer, (target.get(inv.customer) ?? 0) + inv.htCents);
+      if (target === n && rules.volumeColumn) {
+        const v = amountOf(attr(inv, rules.volumeColumn, rules) ?? "");
+        const before = vol.has(inv.customer) ? vol.get(inv.customer)! : 0;
+        vol.set(inv.customer, before === null || v === null ? null : before + v);
+      }
     }
     const rn = ranks(n);
     const rp = ranks(p);
@@ -63,6 +72,7 @@ export function buildContributors(input: { invoices: SalesInvoice[]; rules: Sale
       customer, currentCents: n.get(customer) ?? 0, previousCents: p.get(customer) ?? 0,
       currentRank: rn.get(customer) ?? null, previousRank: rp.get(customer) ?? null,
       share: currentTotal > 0 ? (n.get(customer) ?? 0) / currentTotal : null,
+      currentVolumeCents: rules.volumeColumn && vol.has(customer) ? vol.get(customer)! : null,
     }));
     return { category, lines, rows, currentTotal, previousTotal, currentCount: rn.size, previousCount: rp.size };
   });
