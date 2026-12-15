@@ -75,7 +75,7 @@ function Filters({ p }: { p: FinanceViewProps }) {
     <Field id="finance-to" label="Dernier mois"><select id="finance-to" name="fin" className="select" defaultValue={p.to}>{wholeYear(p.year).map((month) => <option key={month} value={month}>{formatMonth(month).split(" ")[0]}</option>)}</select></Field>
     {p.view === "revenue" && !p.revenueSettings ? <>
       {p.revenue?.tab ? <input type="hidden" name="ca" value={p.revenue.tab} /> : null}
-      {p.revenue?.tab === "synthese" && p.revenue.synthesisPart && p.revenue.synthesisPart !== "executive" ? <input type="hidden" name="partie" value={p.revenue.synthesisPart} /> : null}
+      {p.revenue?.tab === "synthese" && p.revenue.synthesisPart && p.revenue.synthesisPart !== "executive" ? <input type="hidden" name="onglet" value={p.revenue.synthesisPart === "clients" ? "top10" : p.revenue.synthesisPart} /> : null}
       {p.revenue?.demo ? <input type="hidden" name="demo" value="1" /> : null}
       <Field id="finance-activity" label="Activité"><select id="finance-activity" name="activite" className="select" defaultValue={p.revenue?.activity ?? "all"} data-testid="finance-activity"><option value="all">Toutes</option><option value="dons">Dons</option><option value="credit">Crédit</option></select></Field>
       <Field id="finance-compare-year" label="Comparé à"><select id="finance-compare-year" name="comparaison" className="select" defaultValue={p.revenue?.compareYear ?? p.year - 1} data-testid="finance-compare-year">{[...new Set([...(p.revenue?.salesYears ?? []), p.year - 1])].filter((y) => y < p.year).sort((a, b) => b - a).map((y) => <option key={y} value={y}>{y}</option>)}</select></Field>

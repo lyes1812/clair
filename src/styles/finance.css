@@ -180,3 +180,66 @@
 .syn-card { padding: 8px 11px 9px; }
 .syn-card .syn-value { font-size: 1.1rem; }
 .syn-card.lead .syn-value { font-size: 1.35rem; }
+
+/* Synthèse du CA, gabarit des maquettes de Lyes (15/12) : police système Apple, cartes blanches, pastilles. */
+.revenue-synthesis { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif; }
+.revenue-synthesis .synthesis-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 8px 24px; margin-bottom: 14px; border-bottom: 1px solid #E2E8F0; }
+.revenue-synthesis .synthesis-nav { border: 0; margin: 0; background: none; }
+.revenue-synthesis .synthesis-nav a { padding: 10px 2px 12px; margin-right: 22px; color: #475569; border-bottom: 2px solid transparent; }
+.revenue-synthesis .synthesis-nav a[aria-current="page"] { color: #0F172A; font-weight: 600; border-bottom-color: var(--year-current, #00B077); }
+.synthesis-when { display: grid; justify-items: end; gap: 6px; padding-bottom: 8px; }
+.synthesis-when .pilot-asof { margin: 0; font-size: .82rem; color: #64748B; }
+.synthesis-when .pilot-asof b { color: #0F172A; font-weight: 600; }
+.synthesis-when .synthesis-periods .btn { border-radius: 8px; }
+.synthesis-when .synthesis-periods .btn:not([aria-current="page"]) { background: #fff; }
+.syn-kpis.four.even { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.syn-kpis.six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@media (max-width: 1300px) { .syn-kpis.six { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .syn-kpis.six { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.revenue-synthesis .syn-kpis { margin-bottom: 12px; }
+.revenue-synthesis .syn-card { padding: 14px 16px; border-radius: 12px; gap: 6px; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
+.revenue-synthesis .syn-card dt { font-size: .86rem; color: #0F172A; font-weight: 500; }
+.revenue-synthesis .syn-card .syn-value { font-size: 1.35rem; font-weight: 700; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.revenue-synthesis .syn-card.lead .syn-value { font-size: 1.65rem; }
+.syn-aside { display: inline-flex; font-size: .78rem; font-weight: 500; }
+.syn-pill { display: inline-flex; align-items: center; gap: 2px; padding: 2px 8px; border-radius: 6px; font-size: .78rem; font-weight: 500; line-height: 1.5; background: #F1F5F9; color: #334155; white-space: nowrap; margin: 0; }
+.syn-pill.up { background: #ECFDF5; color: #047857; }
+.syn-pill.down { background: #FEF2F2; color: #B91C1C; }
+.syn-pill.new { background: #ECFDF5; color: #047857; }
+.syn-var { margin: 0; font-size: .8rem; color: #64748B; }
+.syn-var.up { color: #059669; }
+.syn-var.down { color: #DC2626; }
+.revenue-synthesis .syn-progress { grid-template-columns: minmax(0, 1fr); gap: 6px; font-size: .76rem; margin-top: 4px; }
+.revenue-synthesis .syn-progress-track { height: 8px; background: #E5E7EB; overflow: hidden; }
+.revenue-synthesis .syn-progress-track i { background: #94A3B8; }
+.revenue-synthesis .syn-progress-track.gradient i { background: linear-gradient(90deg, #3B82F6, #22C3DD 60%, #FACC15); }
+.revenue-synthesis .syn-progress-nd { font-size: .74rem; color: #94A3B8; }
+.syn-volume { margin: 0 0 14px; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid #E2E8F0; border-radius: 8px; background: #fff; font-size: .85rem; color: #334155; }
+.syn-volume b { font-weight: 600; color: #0F172A; }
+.syn-volume .syn-pill { background: none; padding: 0; }
+.revenue-synthesis .panel { border-radius: 12px; padding: 16px 18px; }
+.revenue-synthesis .panel h2 { font-size: 1.05rem; font-weight: 600; }
+.revenue-synthesis .synthesis-drivers { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.revenue-synthesis .synthesis-drivers .syn-pill { padding: 5px 10px; font-size: .82rem; }
+.syn-table-panel { padding: 0 !important; overflow: hidden; }
+.syn-table-panel h2 { padding: 14px 18px 10px; margin: 0; }
+.revenue-synthesis .syn-table-panel .synthesis-top-table { font-size: .86rem; }
+.revenue-synthesis .syn-table-panel .synthesis-top-table thead th { background: #F8FAFC; color: #64748B; font-weight: 500; }
+.revenue-synthesis .syn-table-panel .synthesis-top-table :is(th, td) { padding: 8px 10px; border-color: #F1F5F9; }
+.revenue-synthesis .syn-table-panel .synthesis-top-table th[scope="row"] { max-width: 210px; font-weight: 400; }
+.syn-rates { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.syn-rates span { display: grid; gap: 2px; }
+.syn-rates em { font-style: normal; font-size: .8rem; color: #475569; }
+.syn-rates b { font-size: 1.35rem; font-weight: 700; color: #0F172A; }
+.syn-rates small { font-size: .74rem; color: #64748B; }
+.syn-foot { margin-top: auto; padding-top: 6px; }
+.revenue-synthesis .syn-card .tile-sparkline { width: 100%; height: 34px; stroke: var(--year-current, #00B077); }
+.syn-geo-track { display: flex; height: 12px; border-radius: 999px; overflow: hidden; background: #E5E7EB; margin: 12px 0; }
+.syn-geo-rows { list-style: none; margin: 0 0 8px; padding: 0; display: grid; }
+.syn-geo-rows li { display: grid; grid-template-columns: 12px minmax(0, 1fr) 70px 120px; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid #F1F5F9; font-size: .88rem; }
+.syn-geo-rows .dot { width: 10px; height: 10px; border-radius: 50%; }
+.syn-geo-rows em { font-style: normal; color: #64748B; text-align: right; }
+.syn-geo-rows b { text-align: right; font-weight: 500; font-variant-numeric: tabular-nums; }
+.syn-kpis.inset { margin-top: 10px; }
+.syn-kpis.inset .syn-card { background: #F8FAFC; box-shadow: none; }
+.syn-kpis.inset { grid-template-columns: repeat(3, minmax(0, 1fr)); }
