@@ -365,3 +365,4 @@ table.data-table { border-collapse: collapse; width: 100%; font-variant-numeric:
 .filter-choice-search .hint { margin: 4px 0 0; font-size: var(--clair-type-label); }
 @media print { .filter-choice-search, .filter-choice-toggle { display: none; } }
 @media print { .table-density { display: none; } }
+.checkbox-row { display: flex; gap: 8px; align-items: center; margin: 12px 0; }

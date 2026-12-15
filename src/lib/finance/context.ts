@@ -1,3 +1,4 @@
+import { buildContributors } from "@/lib/sales/contributors";
 import { project } from "@/lib/budget/engine";
 import { getScenario, listScenarios } from "@/lib/budget/store";
 import { loadCompta } from "@/lib/payroll/context";
@@ -45,6 +46,10 @@ export async function loadFinanceContext(slug: string, query: FinanceQuery) {
   const plans = settings.plans.filter((p) => p.year === year);
   const selectedPlan = plans.find((p) => p.id === query.plan) ?? null;
   const selectedBudget = plans.find((p) => p.id === query.budget && p.kind === "budget") ?? null;
+  // Onglet CA : année de comparaison choisie (antérieure à l'année analysée), N-1 par défaut ; budget « ca » = budget des Réglages.
+  const compareYear = /^\d{4}$/.test(query.comparaison ?? "") && Number(query.comparaison) < year ? Number(query.comparaison) : year - 1;
+  const offset = compareYear - year;
+  const rulesBudget = query.budget === undefined || query.budget === "ca";
   // Si la source retenue change pendant la lecture, on n'attribue pas ses lignes à une autre source.
   const compta = accounting.source === source.chosen ? accounting : { ...accounting, lines: [], months: [], error: true };
   const actuals = buildActuals(compta, months, settings.mappings);
@@ -78,14 +83,14 @@ export async function loadFinanceContext(slug: string, query: FinanceQuery) {
     const s = sales?.summary;
     // À dates constantes : la période s'arrête au dernier mois couvert par un fichier de factures (ex. novembre quand les
     // factures vont jusqu'au 27/11) ; les mois suivants ne sont ni zéro ni n.d. en bloc, ils sont simplement hors période.
-    const covered = coveredMonths(sales?.files.map((f) => f.summary) ?? []);
+    const covered = coveredMonths(sales?.files.filter((f) => !f.summary.complement).map((f) => f.summary) ?? []);
     const lastCovered = shownMonths.filter((m) => covered.has(m)).pop();
     const salesMonths = lastCovered ? shownMonths.filter((m) => m <= lastCovered) : shownMonths;
     const cutAfter = lastCovered && salesMonths.length < shownMonths.length ? lastCovered : null;
     const activity = parseActivity(query.activite);
     const runoff = sales ? portfolioRunoff(sales.invoices, salesRules?.value ?? null, salesMonths) : null;
     const budgetByMonth = budgetMonths ? Object.fromEntries(budgetMonths.map((b) => [b.month, b.cells.revenue])) : null;
-    let pilot = sales ? buildPilot({ invoices: sales.invoices, rules: salesRules?.value ?? null, months: salesMonths, covered, activity, budget: budgetByMonth, runoff }) : null;
+    let pilot = sales ? buildPilot({ invoices: sales.invoices, rules: salesRules?.value ?? null, months: salesMonths, covered, activity, budget: budgetByMonth, runoff, offset, rulesBudget }) : null;
     // Mode démo, clairement signalé : seulement quand l'espace n'a aucun fichier de factures en vigueur.
     let demo = false;
     if (!sales && query.demo === "1") {
@@ -96,10 +101,12 @@ export async function loadFinanceContext(slug: string, query: FinanceQuery) {
     }
     revenue = {
       pilot, demo, activity, tab: query.ca === "analyses" ? "analyses" : "pilotage",
+      salesYears: sales ? [...new Set(sales.invoices.map((i) => Number(i.date.slice(0, 4))))].sort((x, y) => x - y) : [], compareYear, rulesBudget,
+      contributors: sales ? buildContributors({ invoices: sales.invoices, rules: salesRules?.value ?? null, months: salesMonths, covered, categories: ["credit", "dons", "partenariats"], top: 10, offset }) : null,
       cutAfter,
       ledger: sales && s ? { filename: sales.filename, appliedAt: sales.appliedAt?.toISOString() ?? null, invoiceCount: sales.invoices.length, firstDate: s.firstDate, lastDate: s.lastDate, anomalies: s.anomalies, anomalyCount: s.anomalyCount,
         files: sales.files.map((f) => ({ filename: f.filename, invoiceCount: f.invoiceCount, firstDate: f.summary.firstDate, lastDate: f.summary.lastDate })) } : null,
-      comparison: sales ? compareRevenue(sales.invoices, salesRules?.value ?? null, salesMonths, covered) : null,
+      comparison: sales ? compareRevenue(sales.invoices, salesRules?.value ?? null, salesMonths, covered, offset) : null,
       report: sales ? buildRevenue(sales.invoices, salesRules?.value ?? null, salesMonths) : null,
       rules: salesRules ? { value: salesRules.value, updatedAt: salesRules.updatedAt.toISOString() } : null,
       columns, values,

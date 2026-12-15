@@ -7,7 +7,7 @@ import { commissionRates, type Runoff } from "./insights";
 // Tableau de bord de pilotage du chiffre d'affaires (six cartes, quatre graphiques), calculé sur les factures en vigueur et les
 // réglages de l'espace. Ce que les factures ne disent pas (budget absent, dossiers en attente, financeurs FCT) reste n.d. avec
 // sa raison : rien n'est déduit ni réparti par défaut.
-// - Activité (dons / crédit) et nature du revenu (Dons, Crédit, Gestion, Partenariats, Divers) sont deux axes distincts, tous
+// - Activité (dons / crédit) et nature du revenu (Dons, Crédit, Gestion, Partenariats, Divers, Transactions) sont deux axes distincts, tous
 //   deux saisis ligne par ligne dans les réglages. Une ligne sans catégorie est « Non ventilé » ; une ligne sans activité est
 //   exclue d'un filtre d'activité et comptée à part.
 // - Financement débloqué : seulement si l'espace déclare que les factures des lignes comptées dans le volume sont émises au
@@ -64,7 +64,8 @@ export type PilotDashboard = {
   /** Factures hors filtre faute d'activité rattachée (null : filtre « toutes »). */
   unattached: { count: number; cents: number } | null;
   ca: CompareRow & { previousYear: number; year: number };
-  budget: { total: FinanceCell; months: Record<string, FinanceCell>; gap: FinanceCell; gapShare: number | null } | { reason: string };
+  /** categories : catégories budgétées retenues (budget des Réglages du CA) ; absent : budget du Studio Finance (CA total). */
+  budget: { total: FinanceCell; months: Record<string, FinanceCell>; gap: FinanceCell; gapShare: number | null; categories?: RevenueCategory[] } | { reason: string };
   released: Released;
   rates: Record<Activity, RateResult>;
   categories: CategoryRow[];
@@ -84,6 +85,10 @@ export type PilotInput = {
   /** Portefeuille en remboursement calculé sur toutes les factures de la période (null : non paramétré). */
   runoff: Runoff | null;
   horizon?: number;
+  /** Année de comparaison, en écart à l'année analysée (−1 par défaut). */
+  offset?: number;
+  /** false : le budget de CA des Réglages est ignoré (budget choisi dans les filtres, ou aucun). */
+  rulesBudget?: boolean;
 };
 
 export function buildPilot(input: PilotInput): PilotDashboard | null {
@@ -92,12 +97,26 @@ export function buildPilot(input: PilotInput): PilotDashboard | null {
   const inPeriod = input.invoices.filter((inv) => months.includes(monthOf(inv.date)));
   const { kept, left } = filterByActivity(input.invoices, rules, activity);
   const leftInPeriod = left.filter((inv) => months.includes(monthOf(inv.date)));
-  const comparison = compareRevenue(kept, rules, months, covered)!;
+  const comparison = compareRevenue(kept, rules, months, covered, input.offset ?? -1)!;
   const asOf = inPeriod.reduce<string | null>((a, inv) => (a === null || inv.date > a ? inv.date : a), null);
 
   // Carte 2 : budget sur les mêmes mois ; le budget n'est saisi que pour le CA total.
   let budget: PilotDashboard["budget"];
-  if (!input.budget) budget = { reason: "Aucun budget choisi : choisis un budget de comparaison dans les filtres (Studio Finance › Budget et prévision)." };
+  const year = months.length ? Number(months[0].slice(0, 4)) : null;
+  const rb = input.rulesBudget !== false && rules?.budget && rules.budget.year === year ? rules.budget : null;
+  if (rb) {
+    // Budget par catégorie (Réglages du CA) : sous un filtre d'activité, seules les catégories dont les lignes relèvent de cette
+    // activité sont retenues (Crédit = frais de services + frais de gestion, Dons = Dons).
+    const ids = (Object.keys(rb.categories) as RevenueCategory[]).filter((c) => activity === "all" || (rules?.pilot?.lines ?? []).some((l) => l.category === c && l.activity === activity));
+    if (!ids.length) budget = { reason: "Aucune catégorie budgétée pour cette activité." };
+    else {
+      const bm = Object.fromEntries(months.map((m) => [m, val(ids.reduce((t, c) => t + (rb.categories[c]![m] ?? 0), 0))]));
+      const total = sumCells(months.map((m) => bm[m]));
+      const actual = comparison.total.currentTotal;
+      const gap = actual.cents === null || total.cents === null ? nd(actual.reason ?? "CA n.d.") : val(actual.cents - total.cents);
+      budget = { total, months: bm, gap, gapShare: gap.cents !== null && total.cents ? gap.cents / total.cents : null, categories: ids };
+    }
+  } else if (!input.budget) budget = { reason: "Aucun budget : saisis le budget de CA par catégorie dans les Réglages du chiffre d'affaires, ou choisis un budget dans les filtres." };
   else if (activity !== "all") budget = { reason: "Le budget n'est pas ventilé par activité : l'écart se lit sur toutes les activités." };
   else {
     const bm = Object.fromEntries(months.map((m) => [m, input.budget![m] ?? nd("Mois absent du budget.")]));
@@ -175,7 +194,7 @@ export function buildPilot(input: PilotInput): PilotDashboard | null {
     count: rows.reduce((t, r) => t + r.count, 0),
   });
   const categories: CategoryRow[] = rep.lines
-    ? [...REVENUE_CATEGORIES.map((c) => merge(c.id, c.label, rowsOf((r, l) => l !== null && catOf(l) === c.id))), merge("non-ventile", "Non ventilé", rowsOf((r, l) => l === null || catOf(l) === null))]
+    ? [...REVENUE_CATEGORIES.filter((c) => rules?.pilot?.lines.some((l) => l.category === c.id)).map((c) => merge(c.id, c.label, rowsOf((r, l) => l !== null && catOf(l) === c.id))), merge("non-ventile", "Non ventilé", rowsOf((r, l) => l === null || catOf(l) === null))]
     : [{ id: "non-ventile", label: "Non ventilé", months: rep.ht.months, total: rep.ht.total, count: rep.ht.count }];
   const catTotal = sumCells(categories.map((c) => c.total));
   const reconciled = catTotal.cents === null || rep.ht.total.cents === null ? null : catTotal.cents === rep.ht.total.cents;
