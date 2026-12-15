@@ -1,6 +1,6 @@
 // Top contributeurs : clients qui apportent le plus de CA HT, par catégorie de revenu, N contre N-1 aux mêmes mois.
 import { amountOf } from "./parser";
-import { attr, classify, REVENUE_CATEGORIES, type RevenueCategory, type SalesRules } from "./revenue";
+import { attr, classify, customerKey, customerResolver, REVENUE_CATEGORIES, type RevenueCategory, type SalesRules } from "./revenue";
 import type { SalesInvoice } from "./parser";
 
 export type Contributor = {
@@ -29,8 +29,7 @@ export type ContributorRanking = {
 /** null : mois N ou N-1 non couverts par un fichier de factures (comparaison impossible). */
 export type Contributors = { year: number; previousYear: number; rankings: ContributorRanking[] } | { year: number; previousYear: number; rankings: null; reason: string };
 
-/** Clé de rapprochement d'un client : sans casse, sans accents, espaces réduits. */
-export const customerKey = (name: string) => name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLocaleLowerCase("fr");
+export { customerKey };
 
 const shiftYear = (m: string, d: number) => `${Number(m.slice(0, 4)) + d}${m.slice(4)}`;
 
@@ -48,6 +47,7 @@ export function buildContributors(input: { invoices: SalesInvoice[]; rules: Sale
   const missing = [...months, ...previous].filter((m) => !covered.has(m));
   if (missing.length) return { year, previousYear: year + offset, rankings: null, reason: `Aucun fichier de factures en vigueur ne couvre ${missing.map((m) => `${m.slice(5, 7)}/${m.slice(0, 4)}`).join(", ")}.` };
   const cur = new Set(months);
+  const customerOf = customerResolver(rules);
   const prev = new Set(previous);
   const rankings = categories.filter((c) => REVENUE_CATEGORIES.some((x) => x.id === c)).map((category): ContributorRanking => {
     const lines = rules.pilot!.lines.filter((l) => l.category === category).map((l) => l.label);
@@ -63,8 +63,9 @@ export function buildContributors(input: { invoices: SalesInvoice[]; rules: Sale
       if (!target) continue;
       const label = classify(inv, rules);
       if (!label || !lines.includes(label)) continue;
-      const key = customerKey(inv.customer);
-      if (target === n || !shown.has(key)) shown.set(key, inv.customer);
+      const name = customerOf(inv.customer);
+      const key = customerKey(name);
+      if (target === n || !shown.has(key)) shown.set(key, name);
       target.set(key, (target.get(key) ?? 0) + inv.htCents);
       if (target === n && rules.volumeColumn) {
         const v = amountOf(attr(inv, rules.volumeColumn, rules) ?? "");

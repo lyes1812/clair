@@ -69,6 +69,10 @@ describe("correspondances : casse, accents et colonnes équivalentes", () => {
     const columns = ["type_de_facture", "somme", "Encours de projet"];
     expect(salesRulesFromForm(form({ "alias-0-from": "Encours de projet", "alias-0-to": "somme" }), columns).aliases).toEqual([{ from: "Encours de projet", to: "somme" }]);
     expect(() => salesRulesFromForm(form({ "alias-0-from": "Encours de projet" }), columns)).toThrow(SalesRulesError);
+    // Clients équivalents : une ligne « nom lu = nom retenu » ; ligne mal écrite ou noms déjà identiques refusés.
+    expect(salesRulesFromForm(form({ customerAliases: "AMARENCO FRANCE = AMARENCO\n\nCHANEL COORDINATION = CHANEL" }), columns).customerAliases).toEqual([{ from: "AMARENCO FRANCE", to: "AMARENCO" }, { from: "CHANEL COORDINATION", to: "CHANEL" }]);
+    expect(() => salesRulesFromForm(form({ customerAliases: "AMARENCO FRANCE" }), columns)).toThrow(/nom lu = nom retenu/);
+    expect(() => salesRulesFromForm(form({ customerAliases: "Élan = ELAN" }), columns)).toThrow(/déjà identiques/);
     expect(() => salesRulesFromForm(form({ "alias-0-from": "inconnue", "alias-0-to": "somme" }), columns)).toThrow(/absente/);
   });
 });
