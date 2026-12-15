@@ -9,6 +9,7 @@ import type { FinanceViewProps } from "@/lib/finance/view-types";
 import { VENTES_TERMS } from "@/lib/glossary/ventes";
 import type { CategoryRow, PilotDashboard, RateResult } from "@/lib/sales/pilot";
 import { Tile } from "../studio-rh/masse-salariale/components";
+import { themeStyle } from "./RevenueView";
 
 // Tableau de bord de pilotage du CA : six cartes, puis quatre graphiques. Ce que les factures ne disent pas reste n.d., avec la
 // source qui manque ; aucune valeur n'est complétée.
@@ -118,7 +119,7 @@ export function PilotBoard({ p }: { p: FinanceViewProps }) {
   const settings = `/e/${p.slug}/studio-finance?vue=revenue&reglages=1`;
   if (!d) return <section className="panel finance-section"><h2>Tableau de bord du chiffre d&apos;affaires</h2>
     <p className="notice" data-testid="revenue-nd">n.d. — aucun fichier de factures clients appliqué. <a href={`/e/${p.slug}/donnees/sales`}>Déposer les factures dans Données</a> · <a href={`/e/${p.slug}/studio-finance?vue=revenue&demo=1`} data-testid="pilot-demo-link">Voir la démo (données fictives)</a></p></section>;
-  return <div className="revenue-theme pilot" data-testid="pilot-board">
+  return <div className="revenue-theme pilot" style={themeStyle(r?.rules?.value.colors)} data-testid="pilot-board">
     {r?.demo ? <p className="notice pilot-demo" data-testid="pilot-demo">Démo — données fictives. Aucun fichier de factures n&apos;est appliqué dans cet espace.</p> : null}
     <p className="pilot-asof desc" data-testid="pilot-asof">
       Arrêté au {d.asOf ? formatDate(d.asOf) : "n.d."}

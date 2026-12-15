@@ -273,7 +273,7 @@ function RevenueBoard({ p, b }: { p: FinanceViewProps; b: Board }) {
 }
 
 /** Charte de l'espace : les couleurs enregistrées remplacent les séries 1 à 6 et la hausse / baisse ; le gris de l'année précédente reste. */
-function themeStyle(colors: ChartColors | undefined): CSSProperties | undefined {
+export function themeStyle(colors: ChartColors | undefined): CSSProperties | undefined {
   if (!colors) return undefined;
   const vars: Record<string, string> = {};
   colors.series.forEach((c, i) => { vars[`--chart-${i + 1}`] = c; });
@@ -281,6 +281,10 @@ function themeStyle(colors: ChartColors | undefined): CSSProperties | undefined 
   if (colors.down) vars["--bad"] = colors.down;
   if (colors.current) vars["--year-current"] = colors.current;
   if (colors.previous) vars["--year-previous"] = colors.previous;
+  // Tableau de bord : les catégories de revenu prennent les séries dans l'ordre Dons, Crédit, Gestion, Partenariats, Divers.
+  ["dons", "credit", "gestion", "partenariats", "divers"].forEach((k, i) => { if (colors.series[i]) vars[`--cat-${k}`] = colors.series[i]; });
+  // L'année en cours colore aussi la valeur principale et la mini-courbe des cartes.
+  if (colors.current) vars["--blue"] = colors.current;
   return vars as CSSProperties;
 }
 
@@ -348,7 +352,7 @@ function RulesForm({ p }: { p: FinanceViewProps }) {
     <h3>Couleurs des graphiques (facultatif)</h3>
     <p className="desc">Charte de l&apos;espace pour cet onglet, en #RRGGBB. Laisse vide pour garder les couleurs de Clair. Sans couleur d&apos;année, l&apos;année précédente reste grise.</p>
     <div className="inline-form" data-testid="sales-rules-colors">
-      <div className="field-row"><label htmlFor="sales-color-series">Séries, dans l&apos;ordre ({MAX_SERIES_COLORS} au plus)</label><input className="input" id="sales-color-series" name="colorSeries" defaultValue={colors?.series.join(", ") ?? ""} placeholder="#RRGGBB, #RRGGBB…" maxLength={80} /></div>
+      <div className="field-row"><label htmlFor="sales-color-series">Séries, dans l&apos;ordre : Dons, Crédit, Gestion, Partenariats, Divers ({MAX_SERIES_COLORS} au plus)</label><input className="input" id="sales-color-series" name="colorSeries" defaultValue={colors?.series.join(", ") ?? ""} placeholder="#RRGGBB, #RRGGBB…" maxLength={80} /></div>
       <div className="field-row"><label htmlFor="sales-color-up">Hausse</label><input className="input" id="sales-color-up" name="colorUp" defaultValue={colors?.up ?? ""} placeholder="#RRGGBB" maxLength={7} /></div>
       <div className="field-row"><label htmlFor="sales-color-current">Année en cours</label><input className="input" id="sales-color-current" name="colorCurrent" defaultValue={colors?.current ?? ""} placeholder="#RRGGBB" maxLength={7} /></div>
       <div className="field-row"><label htmlFor="sales-color-previous">Année précédente</label><input className="input" id="sales-color-previous" name="colorPrevious" defaultValue={colors?.previous ?? ""} placeholder="#RRGGBB" maxLength={7} /></div>
