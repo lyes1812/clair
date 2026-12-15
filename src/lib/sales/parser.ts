@@ -34,7 +34,7 @@ export type SalesInvoice = {
 };
 
 export type SalesField = "number" | "date" | "customer" | "ht" | "vat" | "ttc";
-export type SalesProfile = { format: "csv" | "xlsx"; columns: Partial<Record<SalesField, string>>; attributes: string[] };
+export type SalesProfile = { format: "csv" | "xlsx"; columns: Partial<Record<SalesField, string>>; attributes: string[]; /** Feuille lue (classeur seulement). */ sheet?: string };
 export type SalesAnomaly = { line: number; number: string; kind: "ht_vat_ttc"; detail: string };
 export type SalesParseResult = { invoices: SalesInvoice[]; profile: SalesProfile; encoding: string; warnings: string[]; anomalies: SalesAnomaly[]; anomalyCount: number };
 
@@ -94,14 +94,20 @@ const attributeText = (v: unknown) => {
 const fr = (iso: string) => iso.split("-").reverse().join("/");
 const euros = (cents: number) => (cents / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-function readRows(rows: unknown[][], format: SalesProfile["format"], encoding: string): SalesParseResult {
-  const headerIndex = rows.findIndex((r) => {
-    const { map } = profileOf(r.map(cellText));
+const HEADER_NOT_FOUND = `En-tête non reconnu : colonnes ${REQUIRED.map((f) => SALES_FIELD_LABELS[f]).join(", ")} attendues (TVA et TTC si disponibles).`;
+
+/** Ligne d'en-tête (dans les 21 premières lignes) portant toutes les colonnes obligatoires ; -1 si aucune. */
+function headerRow(rows: unknown[][]): number {
+  const i = rows.slice(0, 21).findIndex((r) => {
+    const { map } = profileOf((r ?? []).map(cellText));
     return REQUIRED.every((f) => map.has(f));
   });
-  if (headerIndex < 0 || headerIndex > 20) {
-    throw new SalesError(`En-tête non reconnu : colonnes ${REQUIRED.map((f) => SALES_FIELD_LABELS[f]).join(", ")} attendues (TVA et TTC si disponibles).`);
-  }
+  return i;
+}
+
+function readRows(rows: unknown[][], format: SalesProfile["format"], encoding: string): SalesParseResult {
+  const headerIndex = headerRow(rows);
+  if (headerIndex < 0) throw new SalesError(HEADER_NOT_FOUND);
   const { map, columns, attributes } = profileOf(rows[headerIndex].map(cellText));
   if (attributes.length > MAX_ATTRIBUTES) throw new SalesError(`Plus de ${MAX_ATTRIBUTES} colonnes en plus des colonnes reconnues : fichier non pris en charge.`);
   const names = attributes.map(([n]) => n);
@@ -181,6 +187,15 @@ function splitCsv(text: string): string[][] {
   });
 }
 
+function sheetRows(ws: ExcelJS.Worksheet): unknown[][] {
+  const rows: unknown[][] = [];
+  ws.eachRow({ includeEmpty: true }, (row, n) => {
+    rows[n - 1] = (row.values as unknown[]).slice(1).map((v) => (v && typeof v === "object" && !(v instanceof Date) && "result" in v ? (v as { result: unknown }).result : v));
+  });
+  for (let i = 0; i < rows.length; i++) rows[i] ??= [];
+  return rows;
+}
+
 const isZip = (bytes: Uint8Array) => bytes[0] === 0x50 && bytes[1] === 0x4b;
 
 export async function parseSalesFile(bytes: Uint8Array): Promise<SalesParseResult> {
@@ -190,15 +205,19 @@ export async function parseSalesFile(bytes: Uint8Array): Promise<SalesParseResul
     const wb = new ExcelJS.Workbook();
     try { await wb.xlsx.load(Buffer.from(bytes) as unknown as ArrayBuffer); }
     catch { throw new SalesError("Classeur XLSX illisible."); }
-    const ws = wb.worksheets[0];
-    if (!ws) throw new SalesError("Classeur sans feuille.");
-    const rows: unknown[][] = [];
-    ws.eachRow({ includeEmpty: true }, (row, n) => {
-      const values = (row.values as unknown[]).slice(1).map((v) => (v && typeof v === "object" && !(v instanceof Date) && "result" in v ? (v as { result: unknown }).result : v));
-      rows[n - 1] = values;
-    });
-    for (let i = 0; i < rows.length; i++) rows[i] ??= [];
-    return readRows(rows, "xlsx", "xlsx");
+    if (!wb.worksheets.length) throw new SalesError("Classeur sans feuille.");
+    // Un classeur peut porter des tableaux croisés ou d'autres extractions avant les factures : la feuille lue est la
+    // première, dans l'ordre du classeur, dont l'en-tête porte les colonnes obligatoires. Elle est nommée dans le compte rendu.
+    const sheets = wb.worksheets.map((ws) => ({ name: ws.name, rows: sheetRows(ws) }));
+    const readable = sheets.filter((s) => headerRow(s.rows) >= 0);
+    if (!readable.length) throw new SalesError(sheets.length > 1 ? `${HEADER_NOT_FOUND} Aucune des ${sheets.length} feuilles du classeur ne les porte.` : HEADER_NOT_FOUND);
+    const [chosen, ...others] = readable;
+    const result = readRows(chosen.rows, "xlsx", "xlsx");
+    result.profile.sheet = chosen.name;
+    if (sheets.length > 1) {
+      result.warnings.unshift(`Feuille lue : « ${chosen.name} » (${sheets.length} feuilles dans le classeur).${others.length ? ` Feuille(s) au même en-tête non lue(s) : ${others.map((s) => `« ${s.name} »`).join(", ")}.` : ""}`);
+    }
+    return result;
   }
   if (/^\s*</.test(new TextDecoder().decode(bytes.slice(0, 64)))) throw new SalesError("Format non lu : les factures clients sont attendues en CSV ou XLSX.");
   const { text, encoding } = decodeBankBytes(bytes);

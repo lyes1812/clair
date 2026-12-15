@@ -261,4 +261,34 @@ describe("Studio Finance › Chiffre d'affaires — factures fictives", () => {
     expect(withRunoff).not.toContain('data-testid="revenue-outstanding-chart"');
     expect(withRunoff).toContain('name="runoffLine"');
   });
+
+  it("comparaison N / N-1 : écart au centime, mois non couvert n.d., colonnes équivalentes dans le formulaire", async () => {
+    const { parseSalesFile } = await import("@/lib/sales/parser");
+    const { buildRevenue, compareRevenue, coveredMonths } = await import("@/lib/sales/revenue");
+    const { SALES_RULES, priorXlsx, salesCsv } = await import("@/lib/sales/fixture");
+    const rules = { ...SALES_RULES, aliases: [{ from: "Encours de projet", to: "somme" }] };
+    const cur = await parseSalesFile(new TextEncoder().encode(salesCsv()));
+    const prev = await parseSalesFile(await priorXlsx());
+    const invoices = [...cur.invoices, ...prev.invoices];
+    const months = ["2026-01", "2026-02"];
+    const files = [{ filename: "ventes-2025.xlsx", invoiceCount: 4, firstDate: "2025-01-10", lastDate: "2025-03-15" }, { filename: "factures.csv", invoiceCount: 6, firstDate: "2026-01-15", lastDate: "2026-02-28" }];
+    const revenue = {
+      ledger: { filename: "ventes-2025.xlsx + factures.csv", appliedAt: "2026-03-01T00:00:00.000Z", invoiceCount: 10, firstDate: "2025-01-10", lastDate: "2026-02-28", anomalies: [], anomalyCount: 1, files },
+      report: buildRevenue(invoices, rules, months), rules: { value: rules, updatedAt: "2026-03-01T00:00:00.000Z" },
+      columns: ["type_de_facture", "type_de_collecte", "pays", "somme", "Encours de projet"], values: {},
+      comparison: compareRevenue(invoices, rules, months, coveredMonths(files)),
+    };
+    const value = html({ view: "revenue", revenue });
+    const compare = table(value, "revenue-compare-table");
+    // Total : 925,00 contre 700,00, écart +225,00 (+32,1 %) ; 2025 complet n.d. (avril à décembre non couverts).
+    expect(compare).toContain('data-money-cents="92500"');
+    expect(compare).toContain('data-money-cents="70000"');
+    expect(compare).toContain('data-money-cents="22500"');
+    expect(compare).toContain("+32,1 %");
+    expect(compare).toContain("n.d.");
+    expect(value).toContain('data-testid="revenue-compare-chart"');
+    expect(value).toContain("ventes-2025.xlsx (4 facture(s)");
+    expect(value).toMatch(/name="alias-0-from"[^>]*data-keep/);
+    expect(html({ view: "revenue", revenue, canAdmin: false })).toContain("« Encours de projet » lue comme « somme »");
+  });
 });

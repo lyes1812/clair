@@ -7,8 +7,8 @@ import { contentHash, type SyncSummary } from "@/lib/connectors/sync";
 import type { CollectionOutcome, SourceRecordInput } from "@/lib/connectors/types";
 import { parseSalesFile, SALES_MAX_FILES, SalesError, type SalesAnomaly, type SalesProfile } from "./parser";
 
-// Dépôt des factures clients : une lecture (fournisseur « sales ») par dépôt. Un seul fichier est en vigueur :
-// l'appliquer remplace le précédent (l'export de facturation couvre la période voulue, il n'est pas additionné).
+// Dépôt des factures clients : une lecture (fournisseur « sales ») par dépôt. Plusieurs fichiers peuvent être en vigueur
+// s'ils couvrent des périodes distinctes (un export par exercice) ; appliquer un fichier remplace ceux qui chevauchent sa période.
 export type SalesUpload = { filename: string; bytes: Uint8Array };
 export type SalesSyncSummary = SyncSummary & {
   mode: "additive";
@@ -72,7 +72,10 @@ async function importForCompany(workspaceId: string, uploads: SalesUpload[], act
   const status = stored ? "preview" : files[0].status === "rejected" ? "failed" : "unchanged";
   const { hash, hashes } = contentHash(records);
   const months = [...new Set(records.map((r) => r.period!))].sort();
-  const replaces = stored ? (await withWorkspace(workspaceId, (tx) => tx.select({ id: sourceSync.id }).from(sourceSync).where(and(eq(sourceSync.provider, "sales"), eq(sourceSync.status, "applied"))))).map((s) => s.id) : [];
+  // Plusieurs fichiers peuvent être en vigueur ensemble (un par exercice, par exemple 2025 et 2026) : un nouveau fichier ne
+  // remplace que les fichiers appliqués dont la période (premier au dernier mois facturé) chevauche la sienne.
+  const replaces = stored ? (await withWorkspace(workspaceId, (tx) => tx.select({ id: sourceSync.id, summary: sourceSync.summary }).from(sourceSync).where(and(eq(sourceSync.provider, "sales"), eq(sourceSync.status, "applied")))))
+    .filter((s) => overlaps(s.summary as SalesSyncSummary, firstDate, lastDate)).map((s) => s.id) : [];
   const summary: SalesSyncSummary = {
     mode: "additive", files, invoiceCount: records.length, htCents, firstDate, lastDate, profile, anomalies, anomalyCount, replaces, months,
     collections: [{ collection: "sales_invoices", status: "read", count: records.length }],
@@ -93,6 +96,12 @@ async function importForCompany(workspaceId: string, uploads: SalesUpload[], act
   });
   await recordEvent(workspaceId, actorUserId, "sales.uploaded", { syncId, files: files.length, read: stored ? 1 : 0 });
   return syncId;
+}
+
+/** Vrai si la période du fichier appliqué (mois de sa première à sa dernière facture) chevauche [first, last]. */
+export function overlaps(prior: Pick<SalesSyncSummary, "firstDate" | "lastDate">, first: string | null, last: string | null): boolean {
+  if (!prior.firstDate || !prior.lastDate || !first || !last) return true;
+  return prior.firstDate.slice(0, 7) <= last.slice(0, 7) && first.slice(0, 7) <= prior.lastDate.slice(0, 7);
 }
 
 export const listSalesFiles = (workspaceId: string) => listSourceFiles(workspaceId, "sales");

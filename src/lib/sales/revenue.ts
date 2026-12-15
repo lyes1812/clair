@@ -1,4 +1,5 @@
 import type { FinanceCell } from "@/lib/finance/types";
+import { normalizeLabel } from "@/lib/bank/model";
 import { amountOf, type SalesInvoice } from "./parser";
 
 // Chiffre d'affaires facturé, calculé à partir des factures clients en vigueur et des règles de l'espace.
@@ -22,7 +23,11 @@ export type SalesRules = {
   domestic: string[];
   /** Portefeuille en remboursement (frais de gestion par échéance) : ligne d'activité et colonnes lues. null : non suivi. */
   runoff: RunoffRules | null;
+  /** Intitulés équivalents d'un fichier à l'autre : la colonne `from` d'un fichier est lue comme la colonne `to`. */
+  aliases?: ColumnAlias[];
 };
+export type ColumnAlias = { from: string; to: string };
+export const MAX_ALIASES = 6;
 export type RunoffRules = {
   /** Libellé de la ligne d'activité facturée à chaque échéance. */
   line: string;
@@ -75,12 +80,52 @@ export function parseSalesRules(value: unknown): SalesRules | null {
     if (r.outstandingColumn !== null && typeof r.outstandingColumn !== "string") return null;
     runoff = { line, projectColumn, scheduleColumn, outstandingColumn: col(r.outstandingColumn) };
   }
-  return { version: 1, lines, volumeColumn: col(v.volumeColumn), geoColumn: col(v.geoColumn), domestic, runoff };
+  // Champ ajouté après coup, comme le portefeuille : absent = aucun intitulé équivalent.
+  const aliases: ColumnAlias[] = [];
+  if (v.aliases !== undefined) {
+    if (!Array.isArray(v.aliases) || v.aliases.length > MAX_ALIASES) return null;
+    for (const a of v.aliases) {
+      if (!a || typeof a !== "object") return null;
+      const from = text((a as Record<string, unknown>).from, 200);
+      const to = text((a as Record<string, unknown>).to, 200);
+      if (!from || !to || sameColumn(from, to)) return null;
+      aliases.push({ from, to });
+    }
+  }
+  return { version: 1, lines, volumeColumn: col(v.volumeColumn), geoColumn: col(v.geoColumn), domestic, runoff, ...(aliases.length ? { aliases } : {}) };
+}
+
+// Les intitulés de colonnes et les valeurs se comparent sans tenir compte des majuscules, des accents ni de la ponctuation
+// (« Echeance » = « échéance », « fr » = « FR ») : deux exports du même logiciel à des dates différentes varient sur ces points.
+const columnKey = (c: string) => normalizeLabel(c);
+export const sameColumn = (a: string, b: string) => columnKey(a) === columnKey(b);
+export const valueKey = (v: string) => v.trim().normalize("NFC").toLocaleUpperCase("fr");
+
+const attributeIndex = new WeakMap<SalesInvoice, Map<string, string>>();
+/**
+ * Valeur de la colonne `column` sur une facture : colonne du même intitulé (casse et accents ignorés), sinon colonne déclarée
+ * équivalente dans les règles. undefined : la facture vient d'un fichier sans cette colonne.
+ */
+export function attr(inv: SalesInvoice, column: string, rules?: Pick<SalesRules, "aliases"> | null): string | undefined {
+  let index = attributeIndex.get(inv);
+  if (!index) {
+    index = new Map();
+    for (const [k, v] of Object.entries(inv.attributes)) if (!index.has(columnKey(k))) index.set(columnKey(k), v);
+    attributeIndex.set(inv, index);
+  }
+  const direct = index.get(columnKey(column));
+  if (direct !== undefined) return direct;
+  for (const a of rules?.aliases ?? []) {
+    if (!sameColumn(a.to, column)) continue;
+    const v = index.get(columnKey(a.from));
+    if (v !== undefined) return v;
+  }
+  return undefined;
 }
 
 export function classify(invoice: SalesInvoice, rules: SalesRules): string | null {
   for (const line of rules.lines) {
-    if (line.when.every((c) => (invoice.attributes[c.column] ?? "").trim() === c.value)) return line.label;
+    if (line.when.every((c) => valueKey(attr(invoice, c.column, rules) ?? "") === valueKey(c.value))) return line.label;
   }
   return null;
 }
@@ -154,7 +199,7 @@ export function buildRevenue(invoices: SalesInvoice[], rules: SalesRules | null,
     if (rules.volumeColumn) {
       const column = rules.volumeColumn;
       const volumeAmount = (inv: SalesInvoice): [number | null, string] => {
-        const raw = inv.attributes[column];
+        const raw = attr(inv, column, rules);
         if (raw === undefined) return [null, `Colonne « ${column} » absente du fichier`];
         if (raw.trim() === "") return [null, `« ${column} » vide`];
         const cents = amountOf(raw);
@@ -169,8 +214,8 @@ export function buildRevenue(invoices: SalesInvoice[], rules: SalesRules | null,
   }
   if (rules?.geoColumn) {
     const column = rules.geoColumn;
-    const domestic = new Set(rules.domestic);
-    const geoOf = (inv: SalesInvoice) => (inv.attributes[column] ?? "").trim();
+    const domestic = new Set(rules.domestic.map(valueKey));
+    const geoOf = (inv: SalesInvoice) => valueKey(attr(inv, column, rules) ?? "");
     const exportValues = new Map<string, Acc & { count?: number }>();
     for (const inv of inPeriod) {
       const g = geoOf(inv);
@@ -207,7 +252,7 @@ export function buildRevenue(invoices: SalesInvoice[], rules: SalesRules | null,
 export function distinctValues(invoices: SalesInvoice[], column: string, limit = 50): { value: string; count: number }[] {
   const counts = new Map<string, number>();
   for (const inv of invoices) {
-    const v = (inv.attributes[column] ?? "").trim();
+    const v = (attr(inv, column) ?? "").trim();
     counts.set(v, (counts.get(v) ?? 0) + 1);
   }
   return [...counts.entries()].map(([v, count]) => ({ value: v, count })).sort((a, b) => b.count - a.count || a.value.localeCompare(b.value)).slice(0, limit);
@@ -219,7 +264,7 @@ export class SalesRulesError extends Error {
 
 /** Lit le formulaire des correspondances. Une ligne sans libellé ni condition est ignorée ; tout le reste est vérifié. */
 export function salesRulesFromForm(form: FormData, columns: string[]): SalesRules {
-  const known = new Set(columns);
+  const known = { has: (c: string) => columns.some((k) => sameColumn(k, c)) };
   const str = (name: string) => String(form.get(name) ?? "").trim();
   const lines: SalesLineRule[] = [];
   for (let i = 0; i < MAX_RULE_LINES; i++) {
@@ -258,5 +303,103 @@ export function salesRulesFromForm(form: FormData, columns: string[]): SalesRule
     if (!projectColumn || !scheduleColumn) throw new SalesRulesError("Portefeuille en remboursement : la colonne du projet et celle de l'échéance sont nécessaires.");
     runoff = { line: runoffLine, projectColumn, scheduleColumn, outstandingColumn };
   }
-  return { version: 1, lines, volumeColumn, geoColumn, domestic: geoColumn ? domestic : [], runoff };
+  const aliases: ColumnAlias[] = [];
+  for (let i = 0; i < MAX_ALIASES; i++) {
+    const from = str(`alias-${i}-from`);
+    const to = str(`alias-${i}-to`);
+    if (!from && !to) continue;
+    if (!from || !to) throw new SalesRulesError(`Colonnes équivalentes, ligne ${i + 1} : choisis les deux colonnes.`);
+    if (!known.has(from) || !known.has(to)) throw new SalesRulesError(`Colonnes équivalentes, ligne ${i + 1} : colonne absente des fichiers en vigueur.`);
+    if (sameColumn(from, to)) throw new SalesRulesError(`Colonnes équivalentes, ligne ${i + 1} : une colonne ne peut pas être équivalente à elle-même.`);
+    if (aliases.some((a) => sameColumn(a.from, from))) throw new SalesRulesError(`« ${from} » est déclarée deux fois comme colonne équivalente.`);
+    aliases.push({ from, to });
+  }
+  return { version: 1, lines, volumeColumn, geoColumn, domestic: geoColumn ? domestic : [], runoff, ...(aliases.length ? { aliases } : {}) };
+}
+
+// ——— Comparaison avec l'exercice précédent (N / N-1) ———
+// Les mêmes mois de l'année précédente, lus dans les fichiers en vigueur avec les mêmes règles. Un mois qu'aucun fichier ne
+// couvre (hors de la période du premier au dernier mois facturé de chaque fichier) est n.d., jamais zéro.
+
+/** Mois couverts par les fichiers en vigueur : du mois de la première facture au mois de la dernière, fichier par fichier. */
+export function coveredMonths(files: { firstDate: string | null; lastDate: string | null }[]): Set<string> {
+  const out = new Set<string>();
+  for (const f of files) {
+    if (!f.firstDate || !f.lastDate) continue;
+    let [y, m] = [Number(f.firstDate.slice(0, 4)), Number(f.firstDate.slice(5, 7))];
+    const end = f.lastDate.slice(0, 7);
+    for (let guard = 0; guard < 1200; guard++) {
+      const key = `${y}-${String(m).padStart(2, "0")}`;
+      out.add(key);
+      if (key >= end) break;
+      if (++m > 12) { m = 1; y++; }
+    }
+  }
+  return out;
+}
+
+export type CompareRow = {
+  key: string;
+  label: string;
+  /** Par mois de l'année affichée (clé = mois N) : montant N et montant du même mois N-1. */
+  current: Record<string, FinanceCell>;
+  previous: Record<string, FinanceCell>;
+  currentTotal: FinanceCell;
+  previousTotal: FinanceCell;
+  /** Écart N − N-1 sur les mêmes mois ; part de l'écart dans N-1 (null : N-1 n.d., nul ou négatif). */
+  gap: FinanceCell;
+  gapShare: number | null;
+  /** Exercice N-1 complet (douze mois), pour mémoire. */
+  previousFullYear: FinanceCell;
+};
+export type RevenueComparison = {
+  year: number;
+  previousYear: number;
+  months: string[];
+  total: CompareRow;
+  lines: CompareRow[] | null;
+  volume: CompareRow | null;
+  /** Mois de la période sans fichier en vigueur, N puis N-1. */
+  uncovered: { current: string[]; previous: string[]; previousFullYear: string[] };
+};
+
+const shiftYear = (m: string, delta: number) => `${Number(m.slice(0, 4)) + delta}${m.slice(4)}`;
+const sumCells = (cells: FinanceCell[]): FinanceCell => {
+  const missing = cells.find((c) => c.cents === null);
+  if (missing) return nd(missing.reason ?? "Montant non renseigné.");
+  return value(cells.reduce((t, c) => t + c.cents!, 0));
+};
+
+export function compareRevenue(invoices: SalesInvoice[], rules: SalesRules | null, months: string[], covered: Set<string>): RevenueComparison | null {
+  if (!months.length) return null;
+  const year = Number(months[0].slice(0, 4));
+  const previousMonths = months.map((m) => shiftYear(m, -1));
+  const fullPrevious = Array.from({ length: 12 }, (_, i) => `${year - 1}-${String(i + 1).padStart(2, "0")}`);
+  const cur = buildRevenue(invoices, rules, months);
+  const prev = buildRevenue(invoices, rules, [...new Set([...previousMonths, ...fullPrevious])]);
+  const outside = (m: string) => nd(`Aucun fichier de factures en vigueur ne couvre ${m.slice(5, 7)}/${m.slice(0, 4)}.`);
+  const row = (key: string, label: string, c: RevenueRow | undefined, p: RevenueRow | undefined, absent: string): CompareRow => {
+    const cell = (r: RevenueRow | undefined, m: string) => (!covered.has(m) ? outside(m) : r ? r.months[m] : nd(absent));
+    const current = Object.fromEntries(months.map((m) => [m, cell(c, m)]));
+    const previous = Object.fromEntries(months.map((m) => [m, cell(p, shiftYear(m, -1))]));
+    const currentTotal = sumCells(months.map((m) => current[m]));
+    const previousTotal = sumCells(months.map((m) => previous[m]));
+    const gap = currentTotal.cents === null || previousTotal.cents === null
+      ? nd(currentTotal.cents === null ? `${year} : ${currentTotal.reason}` : `${year - 1} : ${previousTotal.reason}`)
+      : value(currentTotal.cents - previousTotal.cents);
+    const gapShare = gap.cents !== null && previousTotal.cents !== null && previousTotal.cents > 0 ? gap.cents / previousTotal.cents : null;
+    return { key, label, current, previous, currentTotal, previousTotal, gap, gapShare, previousFullYear: sumCells(fullPrevious.map((m) => cell(p, m))) };
+  };
+  let lines: CompareRow[] | null = null;
+  if (cur.lines && prev.lines) {
+    lines = cur.lines.map((l, i) => row(l.key, l.label, l, prev.lines![i], "Ligne absente"));
+    if ((cur.unclassified?.count ?? 0) + (prev.unclassified?.count ?? 0) > 0) lines.push(row("unclassified", "Sans ligne d'activité", cur.unclassified ?? undefined, prev.unclassified ?? undefined, "Aucune facture"));
+  }
+  const volume = cur.volume && prev.volume ? row("volume", "Volume d'affaires", cur.volume.total, prev.volume.total, "Volume non suivi") : null;
+  return {
+    year, previousYear: year - 1, months,
+    total: row("ht", "Chiffre d'affaires HT", cur.ht, prev.ht, "Aucune facture"),
+    lines, volume,
+    uncovered: { current: months.filter((m) => !covered.has(m)), previous: previousMonths.filter((m) => !covered.has(m)), previousFullYear: fullPrevious.filter((m) => !covered.has(m)) },
+  };
 }

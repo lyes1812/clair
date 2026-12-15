@@ -9,6 +9,7 @@ export const VENTES_TERMS = {
   rapprochement: "ca-rapprochement-comptable",
   tauxCommission: "ca-taux-commission",
   extinction: "ca-extinction-portefeuille",
+  comparaison: "ca-comparaison-n-1",
 } as const;
 
 const FAMILY = "Chiffre d'affaires" as const;
@@ -56,6 +57,17 @@ export const GLOSSARY_VENTES: GlossaryEntry[] = [
     family: FAMILY,
     formula: "Écart = CA facturé − ligne Chiffre d'affaires du compte de résultat (comptes affectés au chiffre d'affaires dans le Modèle)",
     definition: "Comparaison mois par mois du chiffre d'affaires facturé et du chiffre d'affaires comptable de la source retenue (Pennylane ou FEC). Rien n'est fusionné : un écart signale une facture à établir, un décalage de date, un avoir ou une écriture de clôture, à expliquer dans la source.",
+  },
+  {
+    id: VENTES_TERMS.comparaison,
+    term: "Comparaison avec l'année précédente (N / N-1)",
+    family: FAMILY,
+    formula: "Écart = CA HT N − CA HT N-1 sur les mêmes mois ; écart % = écart ÷ CA HT N-1",
+    definition: [
+      "Les mois affichés de l'année N et les mêmes mois de l'année N-1, lus dans les fichiers de factures en vigueur avec les mêmes correspondances (lignes d'activité, volume). Par défaut, la période va de janvier au dernier mois facturé de N : c'est un cumul à date, comparable d'une année à l'autre. L'année N-1 complète est donnée pour mémoire.",
+      "Un mois qu'aucun fichier en vigueur ne couvre est n.d., jamais zéro ; tout cumul qui le contient est n.d. L'écart % est n.d. si N-1 est nul, négatif ou n.d.",
+    ].join("\n\n"),
+    see: [VENTES_TERMS.caFacture, VENTES_TERMS.ligneActivite],
   },
   {
     id: VENTES_TERMS.tauxCommission,

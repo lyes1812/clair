@@ -1,5 +1,5 @@
 import { amountOf, type SalesInvoice } from "./parser";
-import { classify, type SalesRules } from "./revenue";
+import { attr, classify, type SalesRules } from "./revenue";
 
 // Analyses de l'onglet Chiffre d'affaires, calculées sur les factures en vigueur et les règles de l'espace :
 // - taux de commission : CA HT ÷ volume d'affaires, par ligne comptée dans le volume ;
@@ -48,7 +48,7 @@ export function commissionRates(invoices: SalesInvoice[], rules: SalesRules | nu
     let excluded = 0;
     for (const inv of inPeriod) {
       if (classify(inv, rules) !== line.label) continue;
-      const volume = amountOf(inv.attributes[column] ?? "");
+      const volume = amountOf(attr(inv, column, rules) ?? "");
       if (volume === null || volume <= 0) { excluded++; continue; }
       points.push({ number: inv.number, month: monthOf(inv.date), bps: Math.round((inv.htCents * BPS) / volume), feesCents: inv.htCents, volumeCents: volume });
     }
@@ -118,10 +118,10 @@ export function portfolioRunoff(invoices: SalesInvoice[], rules: SalesRules | nu
     outstandingReason = {};
     for (const m of months) {
       const of = inPeriod.filter((inv) => monthOf(inv.date) === m);
-      const missing = of.filter((inv) => amountOf(inv.attributes[col] ?? "") === null).length;
+      const missing = of.filter((inv) => amountOf(attr(inv, col, rules) ?? "") === null).length;
       if (!of.length) { outstanding[m] = null; outstandingReason[m] = "Aucune échéance facturée ce mois-là."; continue; }
       if (missing) { outstanding[m] = null; outstandingReason[m] = `« ${col} » vide ou illisible (${missing} facture(s)).`; continue; }
-      outstanding[m] = of.reduce((a, inv) => a + (amountOf(inv.attributes[col] ?? "") ?? 0), 0);
+      outstanding[m] = of.reduce((a, inv) => a + (amountOf(attr(inv, col, rules) ?? "") ?? 0), 0);
       outstandingReason[m] = null;
     }
   }
@@ -133,8 +133,8 @@ export function portfolioRunoff(invoices: SalesInvoice[], rules: SalesRules | nu
   let unreadable = 0;
   const unreadableProjects = new Set<string>();
   for (const inv of inPeriod) {
-    const project = (inv.attributes[r.projectColumn] ?? "").trim();
-    const m = SCHEDULE.exec(inv.attributes[r.scheduleColumn] ?? "");
+    const project = (attr(inv, r.projectColumn, rules) ?? "").trim();
+    const m = SCHEDULE.exec(attr(inv, r.scheduleColumn, rules) ?? "");
     if (!project || !m || Number(m[2]) < Number(m[1]) || Number(m[2]) === 0) { unreadableProjects.add(project || `(sans projet) ${inv.number}`); continue; }
     const list = byProject.get(project) ?? [];
     list.push({ inv, rank: Number(m[1]), total: Number(m[2]) });

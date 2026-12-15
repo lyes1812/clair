@@ -33,7 +33,7 @@ export default async function SalesPage({ params, searchParams }: { params: Prom
   return (
     <>
       <PageHead crumbs={[{ label: "Données", href: `/e/${slug}/donnees` }, { label: "Factures clients" }]} title="Factures clients">
-        <p className="desc">Export de facturation, une ligne par facture. Un seul fichier est en vigueur : le dernier appliqué. Le chiffre d&apos;affaires est lu dans le Studio Finance, onglet Chiffre d&apos;affaires.<GlossaryLink slug={slug} term={DONNEES_TERMS.depotFactures} /></p>
+        <p className="desc">Export de facturation, une ligne par facture. Plusieurs fichiers peuvent être en vigueur s&apos;ils couvrent des périodes distinctes (un par exercice) ; un nouveau fichier remplace ceux dont la période chevauche la sienne. Le chiffre d&apos;affaires est lu dans le Studio Finance, onglet Chiffre d&apos;affaires.<GlossaryLink slug={slug} term={DONNEES_TERMS.depotFactures} /></p>
       </PageHead>
 
       {hasAtLeast(workspace.role, "editor") ? (
@@ -49,6 +49,7 @@ export default async function SalesPage({ params, searchParams }: { params: Prom
         <h2>Factures en vigueur</h2>
         {ledger ? (
           <>
+            {ledger.files.length > 1 ? <ul className="desc" data-testid="sales-files-in-force">{ledger.files.map((f) => <li key={f.syncId}>{f.filename} · {f.invoiceCount} facture(s) du {formatDate(f.summary.firstDate)} au {formatDate(f.summary.lastDate)} · CA HT {formatEuros(f.summary.htCents)}</li>)}</ul> : null}
             <p className="desc" data-testid="sales-in-force">{ledger.filename} · {ledger.invoices.length} facture(s) du {formatDate(ledger.summary.firstDate)} au {formatDate(ledger.summary.lastDate)} · CA HT {formatEuros(ledger.summary.htCents)} · <a href={`/e/${slug}/studio-finance?vue=revenue`}>Ouvrir le chiffre d&apos;affaires</a></p>
             {ledger.summary.profile && <SalesProfileLine profile={ledger.summary.profile} />}
             <SalesAnomalies anomalies={ledger.summary.anomalies} count={ledger.summary.anomalyCount} />
