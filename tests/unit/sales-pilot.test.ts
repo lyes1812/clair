@@ -181,6 +181,11 @@ describe("top contributeurs", () => {
     expect([k.currentTotal, k.previousTotal, k.currentCount, k.previousCount]).toEqual([70000, 70000, 3, 2]);
     expect(k.rows[0].share).toBeCloseTo(400 / 700, 6);
     expect(buildContributors({ invoices, rules, months: MONTHS, covered: cov, categories: ["credit"], top: 2 })!.rankings![0].rows).toHaveLength(2);
+    // Volume N par client (colonne « somme ») : A = 10 000 + 2 000 ; une valeur illisible rend le volume du client n.d.
+    const withSomme = invoices.map((x, i) => ({ ...x, attributes: { ...x.attributes, somme: x.customer === "C" ? "abc" : x.customer === "A" ? (i === 0 ? "10000" : "2000") : "5000" } }));
+    const v = buildContributors({ invoices: withSomme, rules: { ...rules, volumeColumn: "somme" }, months: MONTHS, covered: cov, categories: ["credit"], top: 10 })!.rankings![0].rows;
+    expect(v.map((x) => [x.customer, x.currentVolumeCents])).toEqual([["A", 1_200_000], ["B", 500_000], ["C", null]]);
+    expect(k.rows[0].currentVolumeCents).toBeNull();
   });
   it("refuse de comparer si un mois N-1 n'est pas couvert", () => {
     const r = buildContributors({ invoices, rules, months: MONTHS, covered: coveredMonths([{ firstDate: "2026-01-01", lastDate: "2026-02-28" }]), categories: ["credit"], top: 10 });
