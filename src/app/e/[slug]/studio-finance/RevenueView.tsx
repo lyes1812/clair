@@ -13,6 +13,7 @@ import type { RateLine, Runoff } from "@/lib/sales/insights";
 import type { Contributors } from "@/lib/sales/contributors";
 import { ActionForm } from "../studio-rh/hypotheses/ActionForm";
 import { Tile } from "../studio-rh/masse-salariale/components";
+import { Sparkline } from "@/components/Sparkline";
 
 const nd = (reason: string): FinanceCell => ({ cents: null, reason });
 function Amount({ cell, signed = false }: { cell: FinanceCell; signed?: boolean }) {
@@ -499,25 +500,36 @@ function categoryLines(p: FinanceViewProps, months: string[]): CatLine[] {
 }
 type RevenueCategoryId = (typeof REVENUE_CATEGORIES)[number]["id"];
 
+// Pastille de variation : flèche et pourcentage, vert en hausse, rouge en baisse.
+function Pill({ share, suffix, testid }: { share: number | null; suffix?: string; testid?: string }) {
+  if (share === null) return <span className="syn-pill" data-testid={testid}>n.d.{suffix}</span>;
+  const cls = share > 0 ? "up" : share < 0 ? "down" : "";
+  return <span className={`syn-pill ${cls}`} data-testid={testid}>{share > 0 ? "▲ " : share < 0 ? "▼ " : ""}{pctText(share)}{suffix}</span>;
+}
+// Variation en texte coloré (cartes par activité).
+function VarText({ share, prevYear }: { share: number | null; prevYear: number }) {
+  return <p className={`syn-var ${share === null ? "" : share > 0 ? "up" : share < 0 ? "down" : ""}`}>{share === null ? "n.d." : pctText(share)} vs {prevYear}</p>;
+}
+
 function TopTable({ g, year, previousYear, testid, withVolume }: { g: Contributors extends infer K ? K extends { rankings: (infer R)[] } ? R : never : never; year: number; previousYear: number; testid: string; withVolume: boolean }) {
-  return <div className="table-wrap scroll" tabIndex={0} role="region" aria-label={testid}>
+  return <div className="table-wrap" role="region" aria-label={testid}>
     <table className="data-table finance-table compact synthesis-top-table" data-testid={testid}>
-      <thead><tr><th scope="col">#</th><th scope="col">Client</th>{withVolume ? <th scope="col" className="num">Volume {year}</th> : null}<th scope="col" className="num">CA HT {year}</th>{withVolume ? <th scope="col" className="num">Taux</th> : null}<th scope="col" className="num">vs {previousYear}</th></tr></thead>
+      <thead><tr><th scope="col">#</th><th scope="col">Client</th>{withVolume ? <th scope="col" className="num">Volume {year}</th> : null}<th scope="col" className="num">CA HT {year}</th>{withVolume ? <th scope="col" className="num">Taux</th> : null}<th scope="col" className="num">Statut vs {previousYear}</th></tr></thead>
       <tbody>{g.rows.map((x) => {
         const share = x.previousRank === null || !x.previousCents ? null : (x.currentCents - x.previousCents) / Math.abs(x.previousCents);
         const rate = x.currentVolumeCents ? x.currentCents / x.currentVolumeCents : null;
-        return <tr key={x.customer}><td>{x.currentRank}</td><th scope="row">{x.customer}</th>
+        return <tr key={x.customer}><td>{x.currentRank}</td><th scope="row" title={x.customer}>{x.customer}</th>
           {withVolume ? <td className="num">{x.currentVolumeCents === null ? <span className="nd">n.d.</span> : euros(x.currentVolumeCents)}</td> : null}
-          <td className="num"><b>{euros(x.currentCents)}</b></td>
+          <td className="num">{euros(x.currentCents)}</td>
           {withVolume ? <td className="num">{rate === null ? "n.d." : pctFmt(rate, 2)}</td> : null}
-          <td className="num">{x.previousRank === null ? <span className="muted">nouveau</span> : <Trend share={share} />}</td></tr>;
+          <td className="num">{x.previousRank === null ? <span className="syn-pill new">nouveau</span> : <Pill share={share} />}</td></tr>;
       })}</tbody>
     </table>
   </div>;
 }
 
 type SynPart = "executive" | "clients" | "portefeuille";
-const SYN_PARTS: { id: SynPart; label: string }[] = [{ id: "executive", label: "Vue exécutive" }, { id: "clients", label: "Top 10 crédit et don" }, { id: "portefeuille", label: "Portefeuille et taux" }];
+const SYN_PARTS: { id: SynPart; label: string; param: string | null }[] = [{ id: "executive", label: "Vue exécutive", param: null }, { id: "clients", label: "Top 10 crédit et don", param: "top10" }, { id: "portefeuille", label: "Portefeuille et taux", param: "portefeuille" }];
 const BUDGET_COLOR = "var(--year-budget, #F59E0B)";
 
 // Lien interne de la synthèse : garde la période, l'activité, la comparaison et le budget choisis.
@@ -527,40 +539,33 @@ function synthHref(p: FinanceViewProps, overrides: Record<string, string | null>
   else if (p.revenue?.rulesBudget === false) q.set("budget", "aucun");
   if (p.revenue?.compareYear) q.set("comparaison", String(p.revenue.compareYear));
   if (p.revenue?.activity && p.revenue.activity !== "all") q.set("activite", p.revenue.activity);
-  if (p.revenue?.synthesisPart && p.revenue.synthesisPart !== "executive") q.set("partie", p.revenue.synthesisPart);
+  const part = SYN_PARTS.find((x) => x.id === p.revenue?.synthesisPart)?.param;
+  if (part) q.set("onglet", part);
   if (p.revenue?.seasonMode === "comparatif") q.set("saison", "comparatif");
   for (const [k, v] of Object.entries(overrides)) v === null ? q.delete(k) : q.set(k, v);
   return `/e/${p.slug}/studio-finance?${q}`;
 }
 
-// Deux lignes de comparaison sous chaque vignette : même période de l'année précédente, budget de la même période.
-function PeriodLines({ cur, prev, prevYear, budget, budgeted }: { cur: number | null; prev: number | null | undefined; prevYear: number | null; budget: number | null | undefined; budgeted: boolean }) {
-  return <div className="syn-lines">
-    {prevYear !== null && prev !== undefined ? <p className="syn-line" data-kind="previous"><span className="syn-l">{prevYear} sur la période</span>
-      <span className="syn-v"><b>{prev === null ? "n.d." : euros(prev)}</b>{cur !== null && prev ? <Trend share={(cur - prev) / Math.abs(prev)} /> : null}</span></p> : null}
-    {budgeted && budget !== undefined ? <p className="syn-line" data-kind="budget"><span className="syn-l">Budget sur la période</span>
-      <span className="syn-v"><b>{budget === null ? "non budgété" : euros(budget)}</b>{cur !== null && budget ? <em>{pctFmt(cur / budget, 0)}</em> : null}</span></p> : null}
-  </div>;
-}
-
-// Fine barre d'avancement : réel de la période, repère au budget de la même période.
-function BudgetBar({ cur, budget, testid }: { cur: number | null; budget: number | null; testid: string }) {
-  if (cur === null || budget === null || budget <= 0) return <p className="syn-progress-nd nd" data-testid={testid}>Avancement n.d. — {budget === null || budget <= 0 ? "aucun budget sur la période" : "CA n.d."}</p>;
-  const scale = Math.max(cur, budget);
+// Fine barre d'avancement vers le budget de la même période (n.d. sans budget).
+function BudgetBar({ cur, budget, testid, color, full }: { cur: number | null; budget: number | null; testid: string; color?: string; full?: boolean }) {
+  if (budget === null || budget <= 0) return <p className="syn-progress-nd" data-testid={testid}>Budget n.d. — {budget === null ? "non budgété sur la période" : "budget nul"}</p>;
+  if (cur === null) return <p className="syn-progress-nd" data-testid={testid}>Avancement n.d. — CA n.d.</p>;
   const ratio = cur / budget;
   return <div className="syn-progress" data-testid={testid} role="img" aria-label={`${pctFmt(ratio, 1)} du budget de la période`}>
-    <div className="syn-progress-track"><i className={ratio >= 1 ? "over" : undefined} style={{ width: `${(cur / scale) * 100}%` }} /><b style={{ left: `${(budget / scale) * 100}%` }} aria-hidden="true" /></div>
-    <span>{pctFmt(ratio, 1)} du budget</span>
+    <div className="syn-progress-track"><i style={{ width: `${Math.min(1, Math.max(0, ratio)) * 100}%`, ...(color ? { background: color } : {}) }} /></div>
+    <span>{pctFmt(ratio, full ? 1 : 0)} du budget ({full ? <>{euros(cur)} sur {euros(budget)}</> : euros(budget)})</span>
   </div>;
 }
 
-function SynCard({ testid, label, value, nd, swatch, children, lead }: { testid: string; label: React.ReactNode; value: React.ReactNode; nd?: boolean; swatch?: string; children?: React.ReactNode; lead?: boolean }) {
+function SynCard({ testid, label, value, nd, children, lead, aside }: { testid: string; label: React.ReactNode; value: React.ReactNode; nd?: boolean; children?: React.ReactNode; lead?: boolean; aside?: React.ReactNode }) {
   return <div className={`syn-card${lead ? " lead" : ""}`} data-testid={testid}>
-    <dt>{swatch ? <i className="swatch" style={{ background: swatch }} aria-hidden="true" /> : null}{label}</dt>
-    <dd className={`syn-value${nd ? " nd" : ""}`}>{value}</dd>
+    <dt>{label}</dt>
+    <dd className={`syn-value${nd ? " nd" : ""}`}>{value}{aside ? <span className="syn-aside">{aside}</span> : null}</dd>
     {children}
   </div>;
 }
+
+const shortLabel = (label: string) => label.split(" (")[0];
 
 export function RevenueSynthesis({ p }: { p: FinanceViewProps }) {
   const r = p.revenue;
@@ -577,41 +582,42 @@ export function RevenueSynthesis({ p }: { p: FinanceViewProps }) {
   const bud = rules?.budget && rules.budget.year === p.year ? rules.budget : null;
   const cats = categoryLines(p, months);
   const total = rep.ht.total.cents;
-  const prevYear = c?.previousYear ?? null;
   const sumOf = (ids: string[], key: "cur" | "prev" | "budget") => { const xs = cats.filter((x) => ids.includes(x.id)); return xs.length ? xs.reduce<number | null>((t, x) => (t === null || x[key] === null ? null : t + x[key]!), 0) : null; };
   const creditCur = sumOf(["credit", "gestion"], "cur");
   const donsCur = sumOf(["dons"], "cur");
-  const noCost = "coûts par activité non chargés";
   const budgetTotal = pb?.total.cents ?? null;
   const k = r.contributors;
   const ranking = (id: string) => (k && k.rankings ? k.rankings.find((g) => g.category === id) ?? null : null);
 
-  const head = <>
-    <div className="synthesis-head">
-      <p className="pilot-asof desc" data-testid="synthesis-asof">{months.length ? `${formatMonth(months[0])} → ${formatMonth(months[months.length - 1])}` : null}{c ? ` · comparé à ${c.previousYear}, mêmes mois` : null}{d?.asOf ? ` · arrêté au ${formatDate(d.asOf)}` : null}</p>
+  const head = <div className="synthesis-head">
+    <nav className="tabs synthesis-nav" aria-label="Parties de la synthèse" data-testid="synthesis-nav">
+      {SYN_PARTS.map((x) => <a key={x.id} href={synthHref(p, { onglet: x.param })} aria-current={part === x.id ? "page" : undefined} data-testid={`synthesis-part-${x.id}`}>{x.label}</a>)}
+    </nav>
+    <div className="synthesis-when">
+      <p className="pilot-asof" data-testid="synthesis-asof">{months.length ? <b>{formatMonth(months[0])} → {formatMonth(months[months.length - 1])}</b> : null}{c ? ` · comparé à ${c.previousYear}, mêmes mois` : null}{d?.asOf ? ` · arrêté au ${formatDate(d.asOf)}` : null}</p>
       <SynthesisPeriods p={p} months={months} />
     </div>
-    <nav className="tabs synthesis-nav" aria-label="Parties de la synthèse" data-testid="synthesis-nav">
-      {SYN_PARTS.map((x) => <a key={x.id} href={synthHref(p, { partie: x.id === "executive" ? null : x.id })} aria-current={part === x.id ? "page" : undefined} data-testid={`synthesis-part-${x.id}`}>{x.label}</a>)}
-    </nav>
-  </>;
+  </div>;
 
   if (part === "clients") {
     const top10 = rep.customers.some((x) => x.share === null) ? null : rep.customers.reduce((t, x) => t + (x.share ?? 0), 0);
     const top10Cents = rep.customers.reduce<number | null>((t, x) => (t === null || x.total.cents === null ? null : t + x.total.cents), 0);
     const basket = (id: string) => { const g = ranking(id); return g && g.rows.length ? Math.round(g.rows.reduce((t, x) => t + x.currentCents, 0) / g.rows.length) : null; };
     const topSection = (id: "credit" | "dons" | "partenariats") => { const g = ranking(id); if (!g || !g.rows.length) return null;
-      return <section key={id} className="panel finance-section" data-testid={`synthesis-top-${id}`}>
-        <h2><i className="swatch" style={{ background: CAT_COLOR(id) }} aria-hidden="true" /> Top 10 {id === "credit" ? "Crédit" : id === "dons" ? "Dons" : "Partenaires"} <span className="synthesis-chip">{pctFmt(pctOf(g.rows.reduce((t, x) => t + x.currentCents, 0), g.currentTotal))} de la catégorie</span></h2>
+      return <section key={id} className="panel finance-section syn-table-panel" data-testid={`synthesis-top-${id}`}>
+        <h2>Top 10 {id === "credit" ? "Crédit" : id === "dons" ? "Dons" : "Partenaires"} <span className="synthesis-chip">{pctFmt(pctOf(g.rows.reduce((t, x) => t + x.currentCents, 0), g.currentTotal))} de la catégorie</span></h2>
         <TopTable g={g} year={k!.year} previousYear={k!.previousYear} testid={`synthesis-top-table-${id}`} withVolume={id !== "partenariats" && !!rules?.volumeColumn} />
       </section>; };
     return <div className="revenue-theme revenue-synthesis" style={themeStyle(rules?.colors)} data-testid="revenue-synthesis">
       {head}
       <div id="synthese-clients" className="synthesis-part">
         <dl className="syn-kpis three" data-testid="synthesis-concentration">
-          <SynCard testid="synthesis-top10" label={`Concentration des ${rep.customers.length} premiers clients`} value={pctFmt(top10)} nd={top10 === null}><p className="syn-sub">{top10Cents === null ? "n.d." : euros(top10Cents)} du CA HT</p></SynCard>
-          <SynCard testid="synthesis-basket-credit" swatch={CAT_COLOR("credit")} label="CA moyen du top 10 Crédit" value={basket("credit") === null ? "n.d." : euros(basket("credit")!)} nd={basket("credit") === null} />
-          <SynCard testid="synthesis-basket-dons" swatch={CAT_COLOR("dons")} label="CA moyen du top 10 Dons" value={basket("dons") === null ? "n.d." : euros(basket("dons")!)} nd={basket("dons") === null} />
+          <SynCard testid="synthesis-top10" label={`Concentration des ${rep.customers.length} premiers clients`} value={pctFmt(top10)} nd={top10 === null}>
+            <p className="syn-sub">{top10Cents === null ? "n.d." : euros(top10Cents)} du CA HT (sur {total === null ? "n.d." : euros(total)})</p>
+            {top10 !== null ? <div className="syn-progress-track gradient" aria-hidden="true"><i style={{ width: `${Math.min(1, top10) * 100}%` }} /></div> : null}
+          </SynCard>
+          <SynCard testid="synthesis-basket-credit" label="CA moyen du top 10 Crédit" value={basket("credit") === null ? "n.d." : euros(basket("credit")!)} nd={basket("credit") === null}><p className="syn-sub">Panier moyen par projet</p></SynCard>
+          <SynCard testid="synthesis-basket-dons" label="CA moyen du top 10 Dons" value={basket("dons") === null ? "n.d." : euros(basket("dons")!)} nd={basket("dons") === null}><p className="syn-sub">Frais de service moyen par projet</p></SynCard>
         </dl>
         {k && k.rankings ? <>
           <div className="revenue-duo syn-duo">{topSection("credit")}{topSection("dons")}</div>
@@ -627,21 +633,35 @@ export function RevenueSynthesis({ p }: { p: FinanceViewProps }) {
     const outFirst = outMonths.length ? o!.outstanding![outMonths[0]]! : null;
     const outLast = outMonths.length ? o!.outstanding![outMonths[outMonths.length - 1]]! : null;
     const rates = r.rates ?? null;
-    const geoShare = rep.geo && rep.geo.export.total.cents !== null && total ? rep.geo.export.total.cents / total : null;
+    const geo = rep.geo;
+    const geoShare = geo && geo.export.total.cents !== null && total ? geo.export.total.cents / total : null;
+    const geoRows = geo ? [{ label: "France", cell: geo.domestic.total, color: "var(--chart-1)" }, { label: "Export", cell: geo.export.total, color: "var(--chart-2)" }, ...(geo.unknown.count ? [{ label: "Pays inconnu", cell: geo.unknown.total, color: "var(--chart-7)" }] : [])] : [];
+    const geoKnown = geoRows.every((x) => x.cell.cents !== null && x.cell.cents >= 0);
+    const geoTotal = geoKnown ? geoRows.reduce((t, x) => t + x.cell.cents!, 0) : 0;
     const cl = c?.launches ?? null;
     return <div className="revenue-theme revenue-synthesis" style={themeStyle(rules?.colors)} data-testid="revenue-synthesis">
       {head}
       <div id="synthese-portefeuille" className="synthesis-part">
-        <dl className="syn-kpis four" data-testid="synthesis-portfolio">
-          <SynCard testid="synthesis-outstanding" label="Encours (capital restant dû)" value={outLast === null ? "n.d." : euros(outLast)} nd={outLast === null}><p className="syn-sub">{outMonths.length ? `échéances de ${formatMonth(outMonths[outMonths.length - 1])}` : "aucune colonne de capital restant dû"}</p></SynCard>
-          <SynCard testid="synthesis-expected" label="Frais attendus sur 12 mois" value={o ? euros(o.projectedHorizonCents) : "n.d."} nd={!o}><p className="syn-sub">{o ? `${formatMonth(o.horizon[0])} → ${formatMonth(o.horizon[o.horizon.length - 1])}` : "portefeuille non réglé"}</p></SynCard>
+        <dl className="syn-kpis four even" data-testid="synthesis-portfolio">
+          <SynCard testid="synthesis-outstanding" label="Encours (capital restant dû)" value={outLast === null ? "n.d." : euros(outLast)} nd={outLast === null}>
+            <p className="syn-sub">{outMonths.length ? `échéances de ${formatMonth(outMonths[outMonths.length - 1])}` : "aucune colonne de capital restant dû"}</p>
+            {outMonths.length > 1 ? <Sparkline values={outMonths.map((m) => o!.outstanding![m])} /> : null}
+          </SynCard>
+          <SynCard testid="synthesis-expected" label="Frais attendus sur 12 mois" value={o ? euros(o.projectedHorizonCents) : "n.d."} nd={!o}>
+            <p className="syn-sub">{o ? `${formatMonth(o.horizon[0])} → ${formatMonth(o.horizon[o.horizon.length - 1])}` : "portefeuille non réglé"}</p>
+            {o ? <p className="syn-sub syn-foot">Base de {o.projects.projected} projets actifs</p> : null}
+          </SynCard>
           <SynCard testid="synthesis-remaining" label="Reste à facturer (extinction)" value={o ? euros(o.remainingCents) : "n.d."} nd={!o}><p className="syn-sub">{o ? `${o.projects.projected} projet(s) · ${o.endingInHorizon} s'éteignent sous 12 mois` : null}</p></SynCard>
-          <SynCard testid="synthesis-rates" label="Taux moyens facturés" value={rates && rates.length ? <span className="pilot-rates">{rates.map((l) => <span key={l.label}>{l.label} <b>{rate(l.weightedBps)}</b></span>)}</span> : "n.d."} nd={!rates || !rates.length}><p className="syn-sub">{rates ? rates.map((l) => `${l.points.length} fact. ${l.label}`).join(" · ") : null}</p></SynCard>
+          <div className="syn-card" data-testid="synthesis-rates">
+            <dt>Taux moyens facturés</dt>
+            {rates && rates.length ? <dd className="syn-rates">{rates.map((l) => <span key={l.label}><em>{l.label}</em><b>{rate(l.weightedBps)}</b><small>{l.points.length} fact.</small></span>)}</dd> : <dd className="syn-value nd">n.d.</dd>}
+            <p className="syn-sub syn-foot">Moyenne pondérée</p>
+          </div>
         </dl>
         <div className="revenue-duo syn-duo">
           {o?.outstanding && outMonths.length ? <section className="panel finance-section" data-testid="synthesis-outstanding-section">
-            <h2>Encours crédit <span className="synthesis-chip"><Trend share={outFirst && outLast !== null ? (outLast - outFirst) / outFirst : null} /> depuis {MONTH_ABBR[Number(outMonths[0].slice(5, 7)) - 1]}</span></h2>
-            <LineChart testid="synthesis-outstanding-chart" label="Capital restant dû porté par les factures d'échéance, par mois" categories={outMonths.map((m) => MONTH_ABBR[Number(m.slice(5, 7)) - 1])} categoryTitles={outMonths.map(formatMonth)} unit="eur" height={200}
+            <div className="syn-section-head"><h2>Encours crédit</h2><Pill share={outFirst && outLast !== null ? (outLast - outFirst) / outFirst : null} suffix={` depuis ${MONTH_ABBR[Number(outMonths[0].slice(5, 7)) - 1]}`} /></div>
+            <LineChart testid="synthesis-outstanding-chart" label="Capital restant dû porté par les factures d'échéance, par mois" categories={outMonths.map((m) => MONTH_ABBR[Number(m.slice(5, 7)) - 1])} categoryTitles={outMonths.map(formatMonth)} unit="eur" height={240}
               series={[{ key: "outstanding", name: "Capital restant dû", area: true, values: outMonths.map((m) => o.outstanding![m]) }]} />
           </section> : null}
           {rates && rates.length ? <section className="panel finance-section" data-testid="synthesis-scatter">
@@ -652,16 +672,20 @@ export function RevenueSynthesis({ p }: { p: FinanceViewProps }) {
           </section> : null}
         </div>
         <div className="revenue-duo syn-duo">
-          {rep.geo ? <section className="panel finance-section" data-testid="synthesis-geo">
-            <h2>France et export <span className="synthesis-chip">{pctFmt(geoShare)} à l&apos;export</span></h2>
-            <ShareBar testid="synthesis-geo-share" parts={[{ label: "France", cents: rep.geo.domestic.total.cents }, { label: "Export", cents: rep.geo.export.total.cents }, ...(rep.geo.unknown.count ? [{ label: "Pays inconnu", cents: rep.geo.unknown.total.cents }] : [])]} />
+          {geo ? <section className="panel finance-section" data-testid="synthesis-geo">
+            <div className="syn-section-head"><h2>France et export</h2><span className="syn-pill">{pctFmt(geoShare)} à l&apos;export</span></div>
+            {geoKnown && geoTotal > 0 ? <>
+              <div className="syn-geo-track" data-testid="synthesis-geo-share" role="img" aria-label={geoRows.map((x) => `${x.label} ${pctFmt(x.cell.cents! / geoTotal)}`).join(", ")}>{geoRows.map((x) => x.cell.cents ? <span key={x.label} style={{ width: `${(x.cell.cents / geoTotal) * 100}%`, background: x.color }} /> : null)}</div>
+              <ul className="syn-geo-rows">{geoRows.map((x) => <li key={x.label}><i className="dot" style={{ background: x.color }} aria-hidden="true" /><span>{x.label}</span><em>{pctFmt(x.cell.cents! / geoTotal)}</em><b>{euros(x.cell.cents!)}</b></li>)}</ul>
+            </> : <p className="nd" data-testid="synthesis-geo-share">n.d. — répartition incalculable (montant inconnu ou négatif).</p>}
+            {geo.exportByValue.length ? <p className="syn-sub">Export par valeur : {geo.exportByValue.map((e, i) => <span key={e.value}>{i ? " · " : ""}{e.value.toUpperCase()} <Amount cell={e.total} /> ({e.count} factures)</span>)}</p> : null}
           </section> : null}
           {cl && c ? <section className="panel finance-section" data-testid="synthesis-launches">
-            <h2>Dossiers mis en service <span className="synthesis-chip">{cl.currentTotal !== null && cl.previousTotal ? <><Trend share={(cl.currentTotal - cl.previousTotal) / cl.previousTotal} /> ({cl.currentTotal - cl.previousTotal > 0 ? "+" : ""}{cl.currentTotal - cl.previousTotal} dossiers)</> : "n.d."}</span></h2>
-            <dl className="syn-kpis auto">
-              <SynCard testid="synthesis-launches-total" label={`Total ${c.year}`} value={String(cl.currentTotal ?? "n.d.")} nd={cl.currentTotal === null}><p className="syn-sub">{c.previousYear} : {cl.previousTotal ?? "n.d."}</p></SynCard>
+            <div className="syn-section-head"><h2>Dossiers mis en service</h2>{cl.currentTotal !== null && cl.previousTotal ? <Pill share={(cl.currentTotal - cl.previousTotal) / cl.previousTotal} suffix={` (${cl.currentTotal - cl.previousTotal > 0 ? "+" : ""}${cl.currentTotal - cl.previousTotal} dossiers)`} /> : <span className="syn-pill">n.d.</span>}</div>
+            <dl className="syn-kpis auto inset">
+              <SynCard testid="synthesis-launches-total" label={`Total ${c.year}`} value={String(cl.currentTotal ?? "n.d.")} nd={cl.currentTotal === null}><p className="syn-sub">{c.previousYear} : {cl.previousTotal ?? "n.d."} dossiers</p></SynCard>
               {(cl.lines ?? []).map((ln) => <SynCard key={ln.label} testid={`synthesis-launches-${ln.label}`} label={ln.label} value={String(ln.currentTotal ?? "n.d.")} nd={ln.currentTotal === null}>
-                <p className="syn-sub">{ln.currentTotal !== null && ln.previousTotal ? <Trend share={(ln.currentTotal - ln.previousTotal) / ln.previousTotal} /> : "n.d."} vs {c.previousYear} ({ln.previousTotal ?? "n.d."})</p></SynCard>)}
+                <p className="syn-sub">{ln.currentTotal !== null && ln.previousTotal ? <Pill share={(ln.currentTotal - ln.previousTotal) / ln.previousTotal} /> : "n.d."} vs {c.previousYear} ({ln.previousTotal ?? "n.d."})</p></SynCard>)}
             </dl>
           </section> : null}
         </div>
@@ -669,35 +693,53 @@ export function RevenueSynthesis({ p }: { p: FinanceViewProps }) {
     </div>;
   }
 
-  // Vue exécutive (page d'arrivée) : bandeau de 4 vignettes, vignettes par catégorie, saisonnalité et pont côte à côte.
-  const bridge = c && c.lines && c.total.previousTotal.cents !== null && c.total.currentTotal.cents !== null && c.lines.every((l) => l.gap.cents !== null)
-    ? { start: c.total.previousTotal.cents, end: c.total.currentTotal.cents, steps: c.lines.filter((l) => l.gap.cents !== 0).map((l) => ({ label: l.label, value: l.gap.cents! })) } : null;
+  // Vue exécutive (page d'arrivée) : 4 vignettes, 6 cartes par activité, volume, saisonnalité et cascade côte à côte.
+  // Cascade par activité quand chaque activité a son montant N-1 ; l'écart non ventilé est une marche à part ; sinon par ligne.
+  const catSteps = c && c.total.previousTotal.cents !== null && c.total.currentTotal.cents !== null && cats.length && cats.every((x) => x.cur !== null && x.prev !== null)
+    ? (() => { const start = c.total.previousTotal.cents!; const end = c.total.currentTotal.cents!;
+      const steps = cats.map((x) => ({ label: shortLabel(x.label), value: x.cur! - x.prev! }));
+      const rest = end - start - steps.reduce((t, x) => t + x.value, 0);
+      return { start, end, steps: rest ? [...steps, { label: "Non ventilé", value: rest }] : steps }; })() : null;
+  const bridge = catSteps ?? (c && c.lines && c.total.previousTotal.cents !== null && c.total.currentTotal.cents !== null && c.lines.every((l) => l.gap.cents !== null)
+    ? { start: c.total.previousTotal.cents, end: c.total.currentTotal.cents, steps: c.lines.filter((l) => l.gap.cents !== 0).map((l) => ({ label: l.label, value: l.gap.cents! })) } : null);
   const best = bridge?.steps.reduce<{ label: string; value: number } | null>((m, x) => (x.value > 0 && (!m || x.value > m.value) ? x : m), null) ?? null;
   const worst = bridge?.steps.reduce<{ label: string; value: number } | null>((m, x) => (x.value < 0 && (!m || x.value < m.value) ? x : m), null) ?? null;
   const budgetMonth = (m: string) => (pb ? pb.months[m]?.cents ?? null : null);
-  const budgeted = !!pb;
-  const shareText = (v: number | null) => (v === null ? "n.d." : `${pctFmt(pctOf(v, total))} du CA`);
+  const vol = rep.volume?.total.total ?? null;
+  // Taux de marge (définition de l'espace) : commissions HT des lignes comptées dans le volume d'affaires / ce volume.
+  // Les lignes hors volume (gestion, partenariats, divers, transactions) n'entrent ni au numérateur ni au dénominateur.
+  const catOfLine = (label: string) => rules?.pilot?.lines.find((l) => l.label === label)?.category ?? null;
+  const margin = (ids: string[] | null) => {
+    if (!rep.volume || !rep.lines) return { rate: null, reason: "aucune colonne de volume d'affaires choisie", fees: null, volume: null };
+    const rows = rep.volume.rows.filter((v) => ids === null || ids.includes(catOfLine(v.label) ?? ""));
+    if (!rows.length) return { rate: null, reason: "aucune ligne de cette activité dans le volume", fees: null, volume: null };
+    const volume = rows.reduce<number | null>((t, v) => (t === null || v.total.cents === null ? null : t + v.total.cents), 0);
+    const fees = rows.reduce<number | null>((t, v) => { const l = rep.lines!.find((x) => x.label === v.label); return t === null || !l || l.total.cents === null ? null : t + l.total.cents; }, 0);
+    return volume && fees !== null ? { rate: fees / volume, reason: null, fees, volume } : { rate: null, reason: "montant n.d. sur la période", fees, volume };
+  };
+  const mAll = margin(null);
+  const mCredit = margin(["credit"]);
+  const mDons = margin(["dons"]);
+  const marginSub = (m: ReturnType<typeof margin>) => (m.rate === null ? m.reason : <>{m.fees === null ? "n.d." : euros(m.fees)} de commissions sur {m.volume === null ? "n.d." : euros(m.volume)} de volume</>);
+  const volPrev = c?.volume ? c.volume.previousTotal.cents : null;
   return <div className="revenue-theme revenue-synthesis" style={themeStyle(rules?.colors)} data-testid="revenue-synthesis">
     {head}
     <div id="synthese-executive" className="synthesis-part">
-      <dl className="syn-kpis four" data-testid="revenue-kpis">
-        <SynCard lead testid="revenue-kpi-ht" label="CA facturé HT" value={<Amount cell={rep.ht.total} />} nd={total === null}>
-          <p className="syn-badges">{c ? <span className="syn-badge"><Trend share={c.total.gapShare} /> vs {c.previousYear}</span> : null}</p>
-          <BudgetBar testid="synthesis-budget-bar" cur={total} budget={budgetTotal} />
-          <PeriodLines cur={total} prev={c ? c.total.previousTotal.cents : undefined} prevYear={prevYear} budget={budgetTotal} budgeted={budgeted} />
+      <dl className="syn-kpis four even" data-testid="revenue-kpis">
+        <SynCard lead testid="revenue-kpi-ht" label="CA facturé HT" value={<Amount cell={rep.ht.total} />} nd={total === null} aside={c ? <Pill share={c.total.gapShare} suffix={` vs ${c.previousYear}`} /> : null}>
+          <BudgetBar testid="synthesis-budget-bar" cur={total} budget={budgetTotal} full />
         </SynCard>
-        <SynCard testid="synthesis-margin-global" label="Taux de marge global" value="n.d." nd><p className="syn-sub">{noCost}</p></SynCard>
-        <SynCard testid="synthesis-margin-credit" swatch={CAT_COLOR("credit")} label="Marge activité Crédit" value="n.d." nd><p className="syn-sub">CA Crédit {creditCur === null ? "n.d." : euros(creditCur)} · {shareText(creditCur)}</p><p className="syn-sub">{noCost}</p></SynCard>
-        <SynCard testid="synthesis-margin-dons" swatch={CAT_COLOR("dons")} label="Marge activité Dons" value="n.d." nd><p className="syn-sub">CA Dons {donsCur === null ? "n.d." : euros(donsCur)} · {shareText(donsCur)}</p><p className="syn-sub">{noCost}</p></SynCard>
+        <SynCard lead testid="synthesis-margin-global" label="Taux de marge global" value={pctFmt(mAll.rate)} nd={mAll.rate === null}><p className="syn-sub">{marginSub(mAll)}</p></SynCard>
+        <SynCard lead testid="synthesis-margin-credit" label="Marge activité Crédit" value={pctFmt(mCredit.rate, 2)} nd={mCredit.rate === null}><p className="syn-sub">{marginSub(mCredit)}</p><p className="syn-sub">CA Crédit : {creditCur === null ? "n.d." : euros(creditCur)}</p></SynCard>
+        <SynCard lead testid="synthesis-margin-dons" label="Marge activité Dons" value={pctFmt(mDons.rate, 2)} nd={mDons.rate === null}><p className="syn-sub">{marginSub(mDons)}</p><p className="syn-sub">CA Dons : {donsCur === null ? "n.d." : euros(donsCur)}</p></SynCard>
       </dl>
-      <dl className="syn-kpis auto" data-testid="synthesis-categories">
-        {cats.map((x) => <SynCard key={x.id} testid={`synthesis-cat-${x.id}`} swatch={CAT_COLOR(x.id)} label={x.label} value={x.cur === null ? "n.d." : euros(x.cur)} nd={x.cur === null}>
-          <PeriodLines cur={x.cur} prev={c ? x.prev : undefined} prevYear={prevYear} budget={bud ? x.budget : undefined} budgeted={!!bud} />
+      <dl className="syn-kpis six" data-testid="synthesis-categories">
+        {cats.map((x) => <SynCard key={x.id} testid={`synthesis-cat-${x.id}`} label={x.label} value={x.cur === null ? "n.d." : euros(x.cur)} nd={x.cur === null}>
+          {c ? <VarText share={x.cur !== null && x.prev ? (x.cur - x.prev) / Math.abs(x.prev) : null} prevYear={c.previousYear} /> : null}
+          {bud ? <BudgetBar testid={`synthesis-cat-budget-${x.id}`} cur={x.cur} budget={x.budget} color={CAT_COLOR(x.id)} /> : null}
         </SynCard>)}
-        {rep.volume ? <SynCard testid="revenue-kpi-volume" label="Volume d'affaires" value={<Amount cell={rep.volume.total.total} />} nd={rep.volume.total.total.cents === null}>
-          <PeriodLines cur={rep.volume.total.total.cents} prev={c?.volume ? c.volume.previousTotal.cents : undefined} prevYear={prevYear} budget={undefined} budgeted={false} />
-        </SynCard> : null}
       </dl>
+      {vol ? <p className="syn-volume" data-testid="revenue-kpi-volume">Volume d&apos;affaires : <b><Amount cell={vol} /></b>{c?.volume ? <> (<Pill share={vol.cents !== null && volPrev ? (vol.cents - volPrev) / Math.abs(volPrev) : null} suffix={` vs ${c.previousYear}`} />)</> : null}</p> : null}
       <div className="revenue-duo syn-duo">
         <section className="panel finance-section" data-testid="synthesis-seasonality">
           <div className="syn-section-head">
@@ -707,25 +749,25 @@ export function RevenueSynthesis({ p }: { p: FinanceViewProps }) {
               <a className="btn small" href={synthHref(p, { saison: "comparatif" })} aria-current={comparatif ? "page" : undefined}>{c.year} vs {c.previousYear}{pb ? " vs budget" : ""}</a>
             </nav> : null}
           </div>
-          {comparatif && c ? <BarChart testid="synthesis-seasonality-chart" label={`Chiffre d'affaires HT par mois, ${c.year} contre ${c.previousYear}${pb ? " et budget" : ""}`} mode="grouped" height={230}
+          {comparatif && c ? <BarChart testid="synthesis-seasonality-chart" label={`Chiffre d'affaires HT par mois, ${c.year} contre ${c.previousYear}${pb ? " et budget" : ""}`} mode="grouped" height={260}
             categories={abbr} categoryTitles={months.map(formatMonth)} unit="eur"
             series={[{ key: "current", name: `Réel ${c.year}`, color: YEAR_CURRENT, values: months.map((m) => c.total.current[m].cents), reasons: months.map((m) => c.total.current[m].reason) },
               { key: "previous", name: `Réel ${c.previousYear}`, color: YEAR_PREVIOUS, values: months.map((m) => c.total.previous[m].cents), reasons: months.map((m) => c.total.previous[m].reason) }]}
             overlay={pb ? [{ key: "budget", name: `Budget ${p.year}`, color: BUDGET_COLOR, values: months.map(budgetMonth) }] : undefined} />
-            : d ? <BarChart testid="synthesis-seasonality-chart" label="Chiffre d'affaires HT par mois et par catégorie, avec le budget et l'année précédente" mode="stacked" height={230}
+            : d ? <BarChart testid="synthesis-seasonality-chart" label="Chiffre d'affaires HT par mois et par catégorie, avec le budget et l'année précédente" mode="stacked" height={260}
               categories={abbr} categoryTitles={months.map(formatMonth)} unit="eur"
-              series={d.categories.filter((x) => x.count > 0).map((x) => ({ key: x.id, name: x.label, color: CAT_COLOR(x.id), values: months.map((m) => x.months[m]?.cents ?? null), reasons: months.map((m) => x.months[m]?.reason ?? null) }))}
+              series={d.categories.filter((x) => x.count > 0).map((x) => ({ key: x.id, name: shortLabel(x.label), color: CAT_COLOR(x.id), values: months.map((m) => x.months[m]?.cents ?? null), reasons: months.map((m) => x.months[m]?.reason ?? null) }))}
               overlay={[
-                ...(pb ? [{ key: "budget", name: `Budget ${p.year}`, color: BUDGET_COLOR, values: months.map(budgetMonth) }] : []),
+                ...(pb ? [{ key: "budget", name: `Budget ${p.year}`, dashed: true, color: BUDGET_COLOR, values: months.map(budgetMonth) }] : []),
                 ...(c ? [{ key: "previous", name: `Réel ${c.previousYear}`, dashed: true, color: YEAR_PREVIOUS, values: months.map((m) => c.total.previous[m].cents), reasons: months.map((m) => c.total.previous[m].reason) }] : []),
               ]} /> : <p className="nd">n.d. — catégories de revenu non réglées.</p>}
         </section>
         {c ? <section className="panel finance-section" data-testid="synthesis-bridge">
-          <h2>Du CA {c.previousYear} au CA {c.year}</h2>
-          {bridge ? <><WaterfallChart testid="synthesis-bridge-chart" label={`Passage du CA HT ${c.previousYear} au CA HT ${c.year} par ligne d'activité`} trend="gain" startLabel={`CA ${c.previousYear}`} endLabel={`CA ${c.year}`} start={bridge.start} end={bridge.end} steps={bridge.steps} unit="eur" />
+          <h2>Du CA {c.previousYear} au CA {c.year} (cascade)</h2>
+          {bridge ? <><WaterfallChart testid="synthesis-bridge-chart" label={`Passage du CA HT ${c.previousYear} au CA HT ${c.year} par activité`} trend="gain" startLabel={`CA ${c.previousYear}`} endLabel={`CA ${c.year}`} start={bridge.start} end={bridge.end} steps={bridge.steps} unit="eur" />
             <div className="synthesis-drivers">
-              <p className="synthesis-driver good" data-testid="synthesis-driver-up"><span>Moteur principal</span><b>{best ? <>{best.label} (+{formatEuros(best.value)})</> : "aucun"}</b></p>
-              <p className="synthesis-driver bad" data-testid="synthesis-driver-down"><span>Principal repli</span><b>{worst ? <>{worst.label} ({formatEuros(worst.value)})</> : "aucun"}</b></p>
+              <p className="syn-pill up" data-testid="synthesis-driver-up">Moteur principal : {best ? <>{best.label} (+{euros(best.value)})</> : "aucun"}</p>
+              <p className="syn-pill down" data-testid="synthesis-driver-down">Principal repli : {worst ? <>{worst.label} ({euros(worst.value)})</> : "aucun"}</p>
             </div></> : <p className="nd">n.d. — un mois {c.previousYear} n&apos;est pas couvert par un fichier de factures.</p>}
         </section> : null}
       </div>

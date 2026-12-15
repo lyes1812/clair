@@ -102,7 +102,7 @@ export async function loadFinanceContext(slug: string, query: FinanceQuery) {
     revenue = {
       pilot, demo, activity, // Page d'arrivée du CA : la synthèse (vue exécutive) dès qu'un fichier de factures est appliqué ; sinon le tableau de bord, qui propose la démo.
       tab: query.ca === "analyses" ? "analyses" : query.ca === "synthese" ? "synthese" : query.ca === "pilotage" || query.demo === "1" || !sales ? "pilotage" : "synthese",
-      synthesisPart: query.partie === "clients" ? "clients" : query.partie === "portefeuille" ? "portefeuille" : "executive",
+      synthesisPart: query.onglet === "top10" || query.partie === "clients" ? "clients" : query.onglet === "portefeuille" || query.partie === "portefeuille" ? "portefeuille" : "executive",
       seasonMode: query.saison === "comparatif" ? "comparatif" : "empile",
       salesYears: sales ? [...new Set(sales.invoices.map((i) => Number(i.date.slice(0, 4))))].sort((x, y) => x - y) : [], compareYear, rulesBudget,
       contributors: sales ? buildContributors({ invoices: sales.invoices, rules: salesRules?.value ?? null, months: salesMonths, covered, categories: ["credit", "dons", "partenariats"], top: 10, offset }) : null,
