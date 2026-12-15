@@ -224,29 +224,13 @@ function lineGroups(c: RevenueComparison | null, rules: SalesRules | null): Grou
   return out;
 }
 
-// Tableau de bord du chiffre d'affaires (en-tête KPI, courbe centrale N / N-1, jauge et anneau, tableau et barres empilées).
-// Mêmes mois des deux années, mêmes correspondances ; un mois qu'aucun fichier ne couvre est n.d.
-function RevenueBoard({ p, b }: { p: FinanceViewProps; b: Board }) {
+// Deux rangées d'étiquettes : CA HT, croissance, écart au budget, volume ; puis une étiquette par activité (Crédit, Dons, Divers…).
+function KpiRows({ p }: { p: FinanceViewProps }) {
   const r = p.revenue!;
   const rep = r.report!;
-  const c = b.c;
+  const c = r.comparison ?? null;
   const months = rep.months;
-  const shortMonths = months.map((m) => formatMonth(m).split(" ")[0]);
-  const abbr = months.map((m) => MONTH_ABBR[Number(m.slice(5, 7)) - 1]);
-  const lines = rep.lines ? [...rep.lines, ...(rep.unclassified && rep.unclassified.count ? [rep.unclassified] : [])] : null;
-  const arpu = (cents: number | null, n: number | null) => (cents === null || !n ? null : Math.round(cents / n));
-  const arpuN = arpu(rep.ht.total.cents, rep.customerCount);
-  const arpuPrev = c ? arpu(c.total.previousTotal.cents, c.customers.previous) : null;
-  const arpuShare = arpuN !== null && arpuPrev ? (arpuN - arpuPrev) / arpuPrev : null;
   const pb = r.pilot && !("reason" in r.pilot.budget) ? r.pilot.budget : null;
-  // Objectif de la jauge : budget choisi (ligne Chiffre d'affaires du budget sur la période), sinon CA N-1 complet.
-  const target = pb ? { label: "budget", cell: pb.total } : b.budget ? { label: `budget « ${b.budgetName} »`, cell: b.budget } : c ? { label: `CA ${c.previousYear} complet`, cell: c.total.previousFullYear } : null;
-  const bridge = c && c.lines && c.total.previousTotal.cents !== null && c.total.currentTotal.cents !== null && c.lines.every((l) => l.gap.cents !== null)
-    ? { start: c.total.previousTotal.cents, end: c.total.currentTotal.cents, steps: c.lines.filter((l) => l.gap.cents !== 0).map((l) => ({ label: l.label, value: l.gap.cents! })) } : null;
-  const cumul = (cells: Record<string, FinanceCell>) => { let t: number | null = 0; return months.map((m) => (t = t === null || cells[m].cents === null ? null : t + cells[m].cents!)); };
-  const prevLabel = c ? `${c.previousYear} (mêmes mois)` : "N-1";
-  // Deuxième ligne d'étiquettes : Crédit (dont mises en service, dont frais de gestion), Dons, puis chaque ligne Divers et les
-  // autres catégories (partenariats, transactions), d'après les catégories des Réglages.
   const groups = lineGroups(c, r.rules?.value ?? null);
   return <>
     <dl className="facts ms-tiles four finance-kpis revenue-kpis-plain" data-testid="revenue-kpis">
@@ -265,6 +249,28 @@ function RevenueBoard({ p, b }: { p: FinanceViewProps; b: Board }) {
         compare={<span className="tile-foot">{g.share !== undefined ? <><Trend share={g.share} /> vs {c!.previousYear} ({euros(g.prev)})</> : null}
           {g.parts.map((x) => <span key={x.label} className="revenue-kpi-part">dont {x.label} {euros(x.cur)}{x.share !== undefined ? <> · <Trend share={x.share} /></> : null}</span>)}</span>} />)}
     </dl> : null}
+  </>;
+}
+
+// Tableau de bord du chiffre d'affaires (en-tête KPI, courbe centrale N / N-1, jauge et anneau, tableau et barres empilées).
+// Mêmes mois des deux années, mêmes correspondances ; un mois qu'aucun fichier ne couvre est n.d.
+function RevenueBoard({ p, b }: { p: FinanceViewProps; b: Board }) {
+  const r = p.revenue!;
+  const rep = r.report!;
+  const c = b.c;
+  const months = rep.months;
+  const shortMonths = months.map((m) => formatMonth(m).split(" ")[0]);
+  const abbr = months.map((m) => MONTH_ABBR[Number(m.slice(5, 7)) - 1]);
+  const lines = rep.lines ? [...rep.lines, ...(rep.unclassified && rep.unclassified.count ? [rep.unclassified] : [])] : null;
+  const pb = r.pilot && !("reason" in r.pilot.budget) ? r.pilot.budget : null;
+  // Objectif de la jauge : budget choisi (ligne Chiffre d'affaires du budget sur la période), sinon CA N-1 complet.
+  const target = pb ? { label: "budget", cell: pb.total } : b.budget ? { label: `budget « ${b.budgetName} »`, cell: b.budget } : c ? { label: `CA ${c.previousYear} complet`, cell: c.total.previousFullYear } : null;
+  const bridge = c && c.lines && c.total.previousTotal.cents !== null && c.total.currentTotal.cents !== null && c.lines.every((l) => l.gap.cents !== null)
+    ? { start: c.total.previousTotal.cents, end: c.total.currentTotal.cents, steps: c.lines.filter((l) => l.gap.cents !== 0).map((l) => ({ label: l.label, value: l.gap.cents! })) } : null;
+  const cumul = (cells: Record<string, FinanceCell>) => { let t: number | null = 0; return months.map((m) => (t = t === null || cells[m].cents === null ? null : t + cells[m].cents!)); };
+  const prevLabel = c ? `${c.previousYear} (mêmes mois)` : "N-1";
+  return <>
+    <KpiRows p={p} />
     {c && c.uncovered.previous.length ? <p className="notice" data-testid="revenue-compare-uncovered">n.d. — aucun fichier de factures {c.previousYear} en vigueur pour {monthList(c.uncovered.previous)}. <a href={`/e/${p.slug}/donnees/sales`}>Déposer les factures {c.previousYear}</a>.</p> : null}
 
     <div className="revenue-board">
@@ -563,5 +569,59 @@ export function RevenueView({ p }: { p: FinanceViewProps }) {
     </section>
 
     <p className="desc revenue-settings-link"><a href={`/e/${p.slug}/studio-finance?vue=revenue&reglages=1`} data-testid="revenue-settings-link">Réglages du chiffre d&apos;affaires</a></p>
+  </div>;
+}
+
+/** Synthèse : une page condensée pour la direction (lecteur). Étiquettes, courbe N / N-1, objectif, mises en service et
+ * cinq premiers contributeurs ; aucun texte d'explication, aucun réglage. Les montants absents restent n.d. */
+export function RevenueSynthesis({ p }: { p: FinanceViewProps }) {
+  const r = p.revenue;
+  if (!r || !r.ledger || !r.report) return <section className="panel finance-section"><h2>Synthèse du chiffre d&apos;affaires</h2><p className="notice" data-testid="revenue-nd">n.d. — aucun fichier de factures clients appliqué.</p></section>;
+  const rep = r.report;
+  const c = r.comparison ?? null;
+  const months = rep.months;
+  const abbr = months.map((m) => MONTH_ABBR[Number(m.slice(5, 7)) - 1]);
+  const pb = r.pilot && !("reason" in r.pilot.budget) ? r.pilot.budget : null;
+  const target = pb ? { label: "budget", cell: pb.total } : c ? { label: `CA ${c.previousYear} complet`, cell: c.total.previousFullYear } : null;
+  const cl = c?.launches ?? null;
+  const k = r.contributors;
+  const label = (id: string) => REVENUE_CATEGORIES.find((x) => x.id === id)?.label ?? id;
+  return <div className="revenue-theme revenue-synthesis" style={themeStyle(r.rules?.value.colors)} data-testid="revenue-synthesis">
+    <p className="pilot-asof desc" data-testid="synthesis-asof">{months.length ? `${formatMonth(months[0])} → ${formatMonth(months[months.length - 1])}` : null}{c ? ` · comparé à ${c.previousYear}, mêmes mois` : null}{r.pilot?.asOf ? ` · arrêté au ${formatDate(r.pilot.asOf)}` : null}</p>
+    <KpiRows p={p} />
+    <div className="revenue-board">
+      <section className="panel finance-section" data-testid="synthesis-compare">
+        <h2>{c ? `CA HT ${c.year} et ${c.previousYear}` : "CA HT par mois"}</h2>
+        <LineChart testid="synthesis-compare-chart" label={`Chiffre d'affaires HT par mois${c ? `, ${c.year} et ${c.previousYear}` : ""}`} categories={abbr} categoryTitles={months.map(formatMonth)} unit="eur" zero height={200}
+          series={[
+            ...(c ? [{ key: "previous", name: String(c.previousYear), dashed: true, color: PREVIOUS, values: months.map((m) => c.total.previous[m].cents), reasons: months.map((m) => c.total.previous[m].reason) }] : []),
+            { key: "current", name: c ? String(c.year) : "CA HT", area: true, color: "var(--chart-1)", values: months.map((m) => rep.ht.months[m].cents), reasons: months.map((m) => rep.ht.months[m].reason) },
+          ]} />
+      </section>
+      <section className="panel finance-section revenue-side">
+        <h2>Objectif</h2>
+        <Gauge testid="synthesis-gauge" value={rep.ht.total.cents} target={target?.cell.cents ?? null} />
+        <p className="desc revenue-gauge-foot" data-testid="synthesis-gauge-foot">{target ? (target.cell.cents === null ? <>n.d. — {target.label}</> : <><Amount cell={rep.ht.total} /> sur <Amount cell={target.cell} /> ({target.label})</>) : "n.d. — aucun budget ni année précédente."}</p>
+      </section>
+    </div>
+    {cl && c ? <section className="panel finance-section" data-testid="synthesis-launches">
+      <h2>Dossiers mis en service</h2>
+      <dl className="facts ms-tiles finance-kpis revenue-kpis-plain revenue-kpis-lines">
+        <Tile testid="synthesis-launches-total" label={`Total ${c.year}`} value={String(cl.currentTotal ?? "n.d.")} nd={cl.currentTotal === null}
+          compare={<span className="tile-foot">{cl.currentTotal !== null && cl.previousTotal ? <Trend share={(cl.currentTotal - cl.previousTotal) / cl.previousTotal} /> : "n.d."} vs {c.previousYear} ({cl.previousTotal ?? "n.d."})</span>} />
+        {(cl.lines ?? []).map((ln) => <Tile key={ln.label} testid={`synthesis-launches-${ln.label}`} label={ln.label} value={String(ln.currentTotal ?? "n.d.")} nd={ln.currentTotal === null}
+          compare={<span className="tile-foot">{ln.currentTotal !== null && ln.previousTotal ? <Trend share={(ln.currentTotal - ln.previousTotal) / ln.previousTotal} /> : "n.d."} vs {c.previousYear} ({ln.previousTotal ?? "n.d."})</span>} />)}
+      </dl>
+    </section> : null}
+    {k && k.rankings ? <section className="panel finance-section" data-testid="synthesis-contributors">
+      <h2>Cinq premiers contributeurs {k.year}</h2>
+      <div className="revenue-synthesis-top">{k.rankings.filter((g) => g.rows.length).map((g) => <div key={g.category}>
+        <h3>{label(g.category)}</h3>
+        <ol className="synthesis-top" data-testid={`synthesis-top-${g.category}`}>{g.rows.slice(0, 5).map((x) => {
+          const share = x.previousRank === null || !x.previousCents ? null : (x.currentCents - x.previousCents) / Math.abs(x.previousCents);
+          return <li key={x.customer}><span className="rank-name">{x.customer}</span><b>{euros(x.currentCents)}</b>{x.previousRank === null ? <span className="muted">nouveau</span> : <Trend share={share} />}</li>;
+        })}</ol>
+      </div>)}</div>
+    </section> : null}
   </div>;
 }

@@ -40,8 +40,8 @@ export type FinanceRevenue = {
   /** Le tableau de bord montre les factures fictives de démonstration (aucun fichier en vigueur dans l'espace). */
   demo?: boolean;
   activity?: ActivityFilter;
-  /** Sous-onglet affiché : tableau de bord de pilotage ou analyses détaillées. */
-  tab?: "pilotage" | "analyses";
+  /** Sous-onglet affiché : tableau de bord de pilotage, analyses détaillées ou synthèse condensée (direction). */
+  tab?: "pilotage" | "analyses" | "synthese";
   /** Années présentes dans les factures, année de comparaison retenue, budget des Réglages retenu ou non. */
   salesYears?: number[];
   compareYear?: number;

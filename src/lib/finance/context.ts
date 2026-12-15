@@ -100,7 +100,7 @@ export async function loadFinanceContext(slug: string, query: FinanceQuery) {
       demo = true;
     }
     revenue = {
-      pilot, demo, activity, tab: query.ca === "analyses" ? "analyses" : "pilotage",
+      pilot, demo, activity, tab: query.ca === "analyses" ? "analyses" : query.ca === "synthese" ? "synthese" : "pilotage",
       salesYears: sales ? [...new Set(sales.invoices.map((i) => Number(i.date.slice(0, 4))))].sort((x, y) => x - y) : [], compareYear, rulesBudget,
       contributors: sales ? buildContributors({ invoices: sales.invoices, rules: salesRules?.value ?? null, months: salesMonths, covered, categories: ["credit", "dons", "partenariats"], top: 10, offset }) : null,
       cutAfter,
