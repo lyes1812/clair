@@ -156,6 +156,9 @@ export type RevenueReport = {
   volume: { column: string; rows: RevenueRow[]; total: RevenueRow; outside: RevenueRow[] } | null;
   geo: { column: string; domestic: RevenueRow; export: RevenueRow; unknown: RevenueRow; exportByValue: { value: string; total: FinanceCell; count: number }[] } | null;
   customers: { customer: string; total: FinanceCell; count: number; share: number | null }[];
+  /** Clients distincts facturés sur la période, et par mois (pour le CA moyen par client). */
+  customerCount: number;
+  customersByMonth: Record<string, number>;
 };
 
 function rowOf(key: string, label: string, months: string[], pick: (inv: SalesInvoice) => boolean, invoices: SalesInvoice[], amount: (inv: SalesInvoice) => [number | null, string]): RevenueRow {
@@ -191,6 +194,8 @@ export function buildRevenue(invoices: SalesInvoice[], rules: SalesRules | null,
     volume: null,
     geo: null,
     customers: [],
+    customerCount: new Set(inPeriod.map((inv) => inv.customer)).size,
+    customersByMonth: Object.fromEntries(months.map((m) => [m, new Set(inPeriod.filter((inv) => inv.date.startsWith(m)).map((inv) => inv.customer)).size])),
   };
   if (rules && rules.lines.length) {
     const labelOf = new Map(inPeriod.map((inv) => [inv, classify(inv, rules)]));
@@ -359,6 +364,8 @@ export type RevenueComparison = {
   total: CompareRow;
   lines: CompareRow[] | null;
   volume: CompareRow | null;
+  /** Clients distincts facturés sur les mêmes mois ; null si un mois de la période n'est couvert par aucun fichier. */
+  customers: { current: number | null; previous: number | null };
   /** Mois de la période sans fichier en vigueur, N puis N-1. */
   uncovered: { current: string[]; previous: string[]; previousFullYear: string[] };
 };
@@ -400,6 +407,10 @@ export function compareRevenue(invoices: SalesInvoice[], rules: SalesRules | nul
     year, previousYear: year - 1, months,
     total: row("ht", "Chiffre d'affaires HT", cur.ht, prev.ht, "Aucune facture"),
     lines, volume,
+    customers: {
+      current: months.every((m) => covered.has(m)) ? cur.customerCount : null,
+      previous: previousMonths.every((m) => covered.has(m)) ? new Set(invoices.filter((inv) => previousMonths.includes(inv.date.slice(0, 7))).map((inv) => inv.customer)).size : null,
+    },
     uncovered: { current: months.filter((m) => !covered.has(m)), previous: previousMonths.filter((m) => !covered.has(m)), previousFullYear: fullPrevious.filter((m) => !covered.has(m)) },
   };
 }

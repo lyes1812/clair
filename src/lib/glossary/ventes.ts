@@ -10,6 +10,7 @@ export const VENTES_TERMS = {
   tauxCommission: "ca-taux-commission",
   extinction: "ca-extinction-portefeuille",
   comparaison: "ca-comparaison-n-1",
+  caParClient: "ca-moyen-par-client",
 } as const;
 
 const FAMILY = "Chiffre d'affaires" as const;
@@ -57,6 +58,14 @@ export const GLOSSARY_VENTES: GlossaryEntry[] = [
     family: FAMILY,
     formula: "Écart = CA facturé − ligne Chiffre d'affaires du compte de résultat (comptes affectés au chiffre d'affaires dans le Modèle)",
     definition: "Comparaison mois par mois du chiffre d'affaires facturé et du chiffre d'affaires comptable de la source retenue (Pennylane ou FEC). Rien n'est fusionné : un écart signale une facture à établir, un décalage de date, un avoir ou une écriture de clôture, à expliquer dans la source.",
+  },
+  {
+    id: VENTES_TERMS.caParClient,
+    term: "CA moyen par client",
+    family: FAMILY,
+    formula: "CA moyen par client = CA HT facturé de la période ÷ nombre de clients distincts facturés sur la période",
+    definition: "Montant HT moyen facturé à chaque client sur la période (l'équivalent d'un ARPU). Un client est reconnu par son nom dans le fichier de factures. La courbe mensuelle divise le CA de chaque mois par les clients facturés ce mois-là. n.d. sans client ou si le CA est n.d.",
+    see: [VENTES_TERMS.caFacture],
   },
   {
     id: VENTES_TERMS.comparaison,

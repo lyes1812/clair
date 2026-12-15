@@ -103,6 +103,18 @@ describe("comparaison N / N-1", () => {
     expect([c.volume!.currentTotal.cents, c.volume!.previousTotal.cents, c.volume!.gap.cents]).toEqual([1_200_000, 900_000, 300_000]);
   });
 
+  it("clients distincts : 4 en janvier-février 2026 (CA moyen 231,25 €), 2 en 2025 (350,00 €) ; n.d. si un mois n'est pas couvert", async () => {
+    const { invoices } = await load();
+    const c = compareRevenue(invoices, RULES, ["2026-01", "2026-02"], covered)!;
+    expect(c.customers).toEqual({ current: 4, previous: 2 });
+    expect(c.total.currentTotal.cents! / c.customers.current!).toBe(23_125);
+    expect(c.total.previousTotal.cents! / c.customers.previous!).toBe(35_000);
+    const r = buildRevenue(invoices, RULES, ["2026-01", "2026-02"]);
+    expect(r.customersByMonth).toEqual({ "2026-01": 1, "2026-02": 3 });
+    const gap = compareRevenue(invoices, RULES, ["2026-01", "2026-02", "2026-03"], covered)!;
+    expect(gap.customers.current).toBeNull();
+  });
+
   it("un mois non couvert est n.d., jamais zéro : mars 2026 (aucun fichier) rend le cumul et l'écart n.d.", async () => {
     const { invoices } = await load();
     const c = compareRevenue(invoices, RULES, ["2026-01", "2026-02", "2026-03"], covered)!;
