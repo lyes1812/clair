@@ -4,6 +4,7 @@ import { barDomain, barLayout, niceTicks, type Bar } from "./scale";
 import { colorOf, Frame, Legend, NdPattern, onColor, TipBox, useRoving, useWidth, type ChartSeries, type Tip } from "./shared";
 import { axisLabelWidth, axisTexts, chartUnitText, unitFormat, type UnitName } from "./units";
 import { useMoneyUnit } from "@/components/CurrencyPreference";
+import { formatMoneyDisplay } from "@/lib/money-display";
 
 export type BarChartProps = {
   testid: string;
@@ -16,6 +17,10 @@ export type BarChartProps = {
   mode?: "grouped" | "stacked"; // mode initial
   toggle?: boolean; // boutons « Empiler / Désempiler »
   height?: number;
+  /** Empilé : total de chaque colonne écrit au-dessus, en k€. */
+  stackTotals?: boolean;
+  /** Séries tracées en ligne par-dessus les barres (budget, année précédente) ; un n.d. coupe la ligne. */
+  overlay?: ChartSeries[];
   note?: string;
 };
 
@@ -64,7 +69,10 @@ export function BarChart(p: BarChartProps) {
   const nCat = p.categories.length;
   const values = visible.map(({ s }) => s.values);
   const dom = barDomain(values, nCat, mode);
-  const t = niceTicks(dom.lo, Math.max(dom.hi, dom.lo + u.minSpan), 5, u.integer);
+  const overlay = (p.overlay ?? []).filter((s) => !hidden.has(s.key));
+  const ovVals = overlay.flatMap((s) => s.values.filter((v): v is number => v !== null && v !== undefined));
+  const domHi = Math.max(dom.hi, ...ovVals), domLo = Math.min(dom.lo, ...ovVals);
+  const t = niceTicks(domLo, Math.max(domHi, domLo + u.minSpan), 5, u.integer);
   const H = p.height ?? H_DEFAULT;
   const left = axisLabelWidth(p.unit, t.ticks);
   const tickTexts = p.unit === "eur" ? axisTexts(t.ticks, axisFmt) : t.ticks.map(axisFmt);
@@ -79,7 +87,7 @@ export function BarChart(p: BarChartProps) {
   const ndCat = (c: number) => p.series.every((s) => s.values[c] === null || s.values[c] === undefined);
   const catTitle = (c: number) => p.categoryTitles?.[c] ?? p.categories[c];
   const tipFor = (c: number): Tip => {
-    const rows = p.series.map((s, i) => {
+    const rows = [...p.series, ...(p.overlay ?? [])].map((s, i) => {
       const v = s.values[c];
       return v === null || v === undefined ? { color: colorOf(i, s.color), name: s.name, value: `n.d.${s.reasons?.[c] ? ` — ${s.reasons[c]}` : ""}`, nd: true } : { color: colorOf(i, s.color), name: s.name, value: u.fmt(v) };
     });
@@ -102,7 +110,7 @@ export function BarChart(p: BarChartProps) {
           <button type="button" className="btn small" aria-pressed={mode === "grouped"} onClick={() => setMode("grouped")}>Désempiler</button>
         </div>
       ) : undefined}
-      legend={<Legend items={p.series.map((s, i) => ({ key: s.key, name: s.name, color: colorOf(i, s.color) }))} hidden={hidden} onToggle={p.series.length > 1 ? toggleHidden : undefined} />}
+      legend={<Legend items={[...p.series, ...(p.overlay ?? [])].map((s, i) => ({ key: s.key, name: s.name, color: colorOf(i, s.color), dashed: s.dashed }))} hidden={hidden} onToggle={p.series.length + (p.overlay?.length ?? 0) > 1 ? toggleHidden : undefined} />}
       note={p.note}
     >
       <div ref={ref} className="chart-plot" onMouseLeave={() => { setTip(null); setFocus(null); }}>
@@ -142,6 +150,24 @@ export function BarChart(p: BarChartProps) {
             {labelBars && lay.bars.map((b) => (mode === "grouped" || b.h >= 14) && b.v !== 0 ? (
               <text key={`l${b.cat}-${b.ser}`} x={b.x + b.w / 2} y={mode === "grouped" ? (b.v >= 0 ? b.y - 4 : b.y + b.h + 11) : b.y + b.h / 2} textAnchor="middle" dominantBaseline={mode === "grouped" ? undefined : "middle"} className="val" style={mode === "grouped" ? undefined : { fill: onColor(colorOf(visible[b.ser].i, visible[b.ser].s.color)) }}>{labelFmt(b.v)}</text>
             ) : null)}
+            {p.stackTotals && mode === "stacked" && Array.from({ length: nCat }, (_, c) => {
+              const col = lay.bars.filter((b) => b.cat === c);
+              if (!col.length) return null;
+              const total = col.reduce((t, b) => t + b.v, 0);
+              const y = Math.min(...col.map((b) => b.y));
+              return <text key={`t${c}`} x={c * lay.band + lay.band / 2} y={y - 4} textAnchor="middle" className="val stack-total">{formatMoneyDisplay(total, "keur")}</text>;
+            })}
+            {overlay.map((s) => {
+              const idx = p.series.length + (p.overlay ?? []).indexOf(s);
+              const pts = s.values.map((v, c) => (v === null || v === undefined ? null : `${c * lay.band + lay.band / 2},${lay.y(v)}`));
+              const segs: string[][] = [[]];
+              pts.forEach((pt) => (pt === null ? segs.push([]) : segs[segs.length - 1].push(pt)));
+              const color = colorOf(idx, s.color);
+              return <g key={`ov-${s.key}`} className="chart-overlay" data-series={s.key}>
+                {segs.filter((g) => g.length > 1).map((g, k) => <polyline key={k} points={g.join(" ")} fill="none" stroke={color} strokeWidth={2} strokeDasharray={s.dashed ? "5 4" : undefined} />)}
+                {pts.map((pt, c) => (pt ? <circle key={c} cx={Number(pt.split(",")[0])} cy={Number(pt.split(",")[1])} r={3} fill={s.dashed ? "var(--surface, #fff)" : color} stroke={color} strokeWidth={1.5} /> : null))}
+              </g>;
+            })}
             {Array.from({ length: nCat }, (_, c) => (
               <rect key={`hit${c}`} x={c * lay.band} y={-top} width={lay.band} height={plotH + top + bottom - 4} fill="transparent" tabIndex={rov.tab(c)} onKeyDown={rov.onKeyDown} aria-label={aria(c)} className="hit"
                 onMouseEnter={() => { setTip(tipFor(c)); setFocus(c); }} onMouseMove={() => setTip(tipFor(c))} onMouseLeave={() => setFocus(null)}

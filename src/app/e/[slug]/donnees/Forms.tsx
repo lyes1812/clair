@@ -148,6 +148,12 @@ export function FileUploadForm({ slug, kind }: { slug: string; kind: keyof typeo
             <input className="input" id="bank-iban" name="iban" type="text" inputMode="text" autoComplete="off" spellCheck={false} placeholder="FR76 …" maxLength={42} />
           </div>
         )}
+        {kind === "sales" && (
+          <label className="checkbox-row" htmlFor="sales-complement">
+            <input id="sales-complement" name="complement" type="checkbox" data-testid="sales-complement" />
+            Revenus complémentaires (partenariats, frais de transaction…) : s&apos;ajoutent aux factures du back-office sans les remplacer
+          </label>
+        )}
         {kind === "aged" && (
           <div className="field-row">
             <label htmlFor="aged-date">Date de la balance</label>

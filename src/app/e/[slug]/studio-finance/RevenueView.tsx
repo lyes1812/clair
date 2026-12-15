@@ -8,8 +8,9 @@ import { formatEuros } from "@/lib/money";
 import type { FinanceCell } from "@/lib/finance/types";
 import type { FinanceViewProps } from "@/lib/finance/view-types";
 import { VENTES_TERMS } from "@/lib/glossary/ventes";
-import { ACTIVITIES, MAX_ALIASES, MAX_CONDITIONS, MAX_RULE_LINES, MAX_SERIES_COLORS, REVENUE_CATEGORIES, sameColumn, suggestPilotLine, type ChartColors, type CompareRow, type RevenueComparison, type RevenueReport, type RevenueRow, type SalesLineRule } from "@/lib/sales/revenue";
+import { ACTIVITIES, MAX_ALIASES, MAX_CONDITIONS, MAX_RULE_LINES, MAX_SERIES_COLORS, REVENUE_CATEGORIES, sameColumn, suggestPilotLine, type ChartColors, type CompareRow, type SalesRules, type RevenueComparison, type RevenueReport, type RevenueRow, type SalesLineRule } from "@/lib/sales/revenue";
 import type { RateLine, Runoff } from "@/lib/sales/insights";
+import type { Contributors } from "@/lib/sales/contributors";
 import { ActionForm } from "../studio-rh/hypotheses/ActionForm";
 import { Tile } from "../studio-rh/masse-salariale/components";
 
@@ -76,7 +77,7 @@ function LaunchesSection({ p, rep, c }: { p: FinanceViewProps; rep: RevenueRepor
   if (!l) return null;
   const months = rep.months;
   const cl = c?.launches ?? null;
-  const shortMonths = months.map((m) => formatMonth(m).split(" ")[0]);
+  const abbr = months.map((m) => MONTH_ABBR[Number(m.slice(5, 7)) - 1]);
   const year = months[0]?.slice(0, 4);
   const gap = cl && cl.currentTotal !== null && cl.previousTotal !== null ? cl.currentTotal - cl.previousTotal : null;
   const share = gap !== null && cl!.previousTotal ? gap / cl!.previousTotal : null;
@@ -84,14 +85,38 @@ function LaunchesSection({ p, rep, c }: { p: FinanceViewProps; rep: RevenueRepor
   if (cl && c) series.push({ key: "previous", name: String(c.previousYear), color: YEAR_PREVIOUS, values: months.map((m) => cl.previous[m]), reasons: months.map((m) => (cl.previous[m] === null ? "aucun fichier de factures ne couvre ce mois" : null)) });
   return <section className="panel finance-section" data-testid="revenue-launches">
     <h2>Dossiers mis en service<GlossaryLink slug={p.slug} term={VENTES_TERMS.miseEnService} /></h2>
-    <p className="desc">Une facture d&apos;une ligne comptée dans le volume ({l.lines.map((x) => x.label).join(", ")}) = un dossier mis en ligne. {l.lines.map((x) => `${x.label} : ${x.total}`).join(" · ")}.</p>
-    <dl className="facts ms-tiles two finance-kpis" data-testid="revenue-launches-kpis">
-      <Tile testid="revenue-launches-total" label={`Mises en service ${year ?? ""}`} main value={String(cl ? cl.currentTotal ?? "n.d." : l.total)} nd={cl ? cl.currentTotal === null : false} sparkline={months.map((m) => l.byMonth[m])}
-        compare={<span className="tile-foot">{cl && c ? <>{c.previousYear} mêmes mois : {cl.previousTotal ?? "n.d."}</> : "année précédente n.d."}</span>} />
-      <Tile testid="revenue-launches-gap" label="Écart de mises en service" value={gap === null ? "n.d." : `${gap > 0 ? "+" : ""}${gap}`} nd={gap === null}
-        compare={<span className="tile-foot">{share === null ? "évolution n.d." : pctText(share)}</span>} />
+    <dl className="facts ms-tiles finance-kpis revenue-kpis-plain revenue-kpis-lines" data-testid="revenue-launches-kpis">
+      <Tile testid="revenue-launches-total" label={`Mises en service ${year ?? ""}`} value={String(cl ? cl.currentTotal ?? "n.d." : l.total)} nd={cl ? cl.currentTotal === null : false} sparkline={months.map((m) => l.byMonth[m])}
+        compare={<span className="tile-foot">{cl && c ? <><Trend share={share} /> vs {c.previousYear} ({cl.previousTotal ?? "n.d."})</> : null}</span>} />
+      {cl?.lines && c ? cl.lines.map((ln) => {
+        const g = ln.currentTotal === null || ln.previousTotal === null ? null : ln.currentTotal - ln.previousTotal;
+        return <Tile key={ln.label} testid={`revenue-launches-${ln.label}`} label={ln.label} value={String(ln.currentTotal ?? "n.d.")} nd={ln.currentTotal === null}
+          compare={<span className="tile-foot">{g === null ? "n.d." : <><Trend share={ln.previousTotal ? g / ln.previousTotal : null} /> vs {c.previousYear} ({ln.previousTotal}) · <b className={g >= 0 ? "revenue-trend trend-good" : "revenue-trend trend-bad"}>{g >= 0 ? "en avance" : "en retard"} de {Math.abs(g)}</b></>}</span>} />;
+      }) : null}
     </dl>
-    <BarChart testid="revenue-launches-chart" title="Mises en service par mois" label="Dossiers mis en service par mois, année en cours et année précédente" categories={shortMonths} categoryTitles={months.map(formatMonth)} unit="nombre" series={series} />
+    <BarChart testid="revenue-launches-chart" label="Dossiers mis en service par mois, année en cours et année précédente" categories={abbr} categoryTitles={months.map(formatMonth)} unit="nombre" series={series} height={200} />
+    {cl?.lines && c ? <div className="revenue-duo" data-testid="revenue-launches-lines">{cl.lines.map((ln) => {
+      const diff = (a: number | null, b: number | null) => (a === null || b === null ? null : a - b);
+      const signed = (v: number | null) => (v === null ? "n.d." : `${v > 0 ? "+" : ""}${v}`);
+      const cls = (v: number | null) => (v === null || v === 0 ? undefined : v > 0 ? "trend-good" : "trend-bad");
+      const g = diff(ln.currentTotal, ln.previousTotal);
+      return <div key={ln.label}>
+        <h3>{ln.label}</h3>
+        <BarChart testid={`revenue-launches-chart-${ln.label}`} label={`Dossiers mis en service ${ln.label} par mois, ${c.year} et ${c.previousYear}`} categories={abbr} categoryTitles={months.map(formatMonth)} unit="nombre" height={180}
+          series={[{ key: "current", name: String(c.year), color: YEAR_CURRENT, values: months.map((m) => ln.current[m]) }, { key: "previous", name: String(c.previousYear), color: YEAR_PREVIOUS, values: months.map((m) => ln.previous[m]) }]} />
+        <Detail label="Détail par mois">
+        <div className="table-wrap scroll" tabIndex={0} role="region" aria-label={`Dossiers mis en service ${ln.label}, ${c.year} et ${c.previousYear}`}>
+          <table className="data-table sticky sticky-first finance-table compact" data-testid={`revenue-launches-table-${ln.label}`}>
+            <thead><tr><th scope="col">Mois</th><th scope="col" className="num">{c.year}</th><th scope="col" className="num">{c.previousYear}</th><th scope="col" className="num">Écart</th>{ln.volume ? <><th scope="col" className="num">Volume {c.year}</th><th scope="col" className="num">Volume {c.previousYear}</th></> : null}</tr></thead>
+            <tbody>
+              {months.map((m) => { const d = diff(ln.current[m], ln.previous[m]); return <tr key={m}><th scope="row">{formatMonth(m).split(" ")[0]}</th><td className="num">{ln.current[m] ?? "n.d."}</td><td className="num">{ln.previous[m] ?? "n.d."}</td><td className={`num ${cls(d) ?? ""}`}>{signed(d)}</td>{ln.volume ? <><td className="num"><Amount cell={ln.volume.current[m]} /></td><td className="num"><Amount cell={ln.volume.previous[m]} /></td></> : null}</tr>; })}
+              <tr className="finance-result"><th scope="row">Total</th><td className="num">{ln.currentTotal ?? "n.d."}</td><td className="num">{ln.previousTotal ?? "n.d."}</td><td className={`num ${cls(g) ?? ""}`}>{signed(g)}{g !== null && ln.previousTotal ? ` (${pctText(g / ln.previousTotal)})` : ""}</td>{ln.volume ? <><td className="num"><Amount cell={ln.volume.currentTotal} /></td><td className="num"><Amount cell={ln.volume.previousTotal} /></td></> : null}</tr>
+            </tbody>
+          </table>
+        </div>
+        </Detail>
+      </div>;
+    })}</div> : null}
   </section>;
 }
 
@@ -100,7 +125,6 @@ function RatesSection({ p, rates, months }: { p: FinanceViewProps; rates: RateLi
   const excluded = rates.reduce((a, l) => a + l.excluded, 0);
   return <section className="panel finance-section" data-testid="revenue-rates">
     <h2>Taux de commission<GlossaryLink slug={p.slug} term={VENTES_TERMS.tauxCommission} /></h2>
-    <p className="desc">Combien la plateforme facture pour chaque euro collecté : CA HT ÷ volume d&apos;affaires, ligne par ligne.</p>
     <dl className={`facts ms-tiles ${rates.length > 2 ? "four" : "two"} finance-kpis`} data-testid="revenue-rates-kpis">
       {rates.map((l, i) => <Tile key={l.label} testid={`revenue-rate-${i}`} label={`Taux ${l.label}`} main={i === 0} value={rate(l.weightedBps)} nd={l.weightedBps === null} sparkline={months.map((m) => l.months[m])}
         compare={<span className="tile-foot">{l.points.length} facture(s) · médiane {rate(l.medianBps)} · {spread(l)}</span>} />)}
@@ -109,7 +133,6 @@ function RatesSection({ p, rates, months }: { p: FinanceViewProps; rates: RateLi
     <LineChart testid="revenue-rates-chart" title="Taux du mois" label="Taux de commission mensuel par ligne d'activité" categories={shortMonths} categoryTitles={months.map(formatMonth)} unit="bps" zero
       series={rates.map((l) => ({ key: l.label, name: l.label, values: months.map((m) => l.months[m]), reasons: months.map((m) => (l.months[m] === null ? "aucune facture ce mois-là" : null)) }))} />
     <RateStrip testid="revenue-rates-strip" title="Un point par facture" label="Répartition des taux de commission par facture"
-      note="La bande claire contient une facture sur deux (du premier au troisième quartile) ; le trait noir est la médiane. Chaque ligne a sa propre échelle."
       rows={rates.map((l) => ({ key: l.label, name: l.label, median: l.medianBps, q1: l.q1Bps, q3: l.q3Bps, weighted: l.weightedBps,
         points: l.points.map((pt) => ({ key: pt.number, value: pt.bps, title: `Facture ${pt.number} · ${formatMonth(pt.month)}`, rows: [{ name: "Taux", value: bps.fmt(pt.bps) }, { name: "Frais HT", value: formatEuros(pt.feesCents) }, { name: "Volume", value: formatEuros(pt.volumeCents) }] })) }))} />
     </div>
@@ -127,7 +150,6 @@ function RunoffSection({ p, o }: { p: FinanceViewProps; o: Runoff }) {
   const shortAll = all.map((m) => (m.endsWith("-01") || m === all[0] ? `${MONTH_ABBR[Number(m.slice(5, 7)) - 1]} ${m.slice(2, 4)}` : MONTH_ABBR[Number(m.slice(5, 7)) - 1]));
   return <section className="panel finance-section" data-testid="revenue-runoff">
     <h2>Portefeuille en remboursement : encours et extinction<GlossaryLink slug={p.slug} term={VENTES_TERMS.extinction} /></h2>
-    <p className="desc">Ce que le portefeuille déjà financé rapportera en « {o.line} » si plus aucun nouveau projet n&apos;entrait. Hypothèse affichée : dernier frais facturé × échéances restantes, au rythme observé de chaque projet.</p>
     <dl className="facts ms-tiles four finance-kpis" data-testid="revenue-runoff-kpis">
       <Tile testid="revenue-runoff-12m" label="Frais attendus sur 12 mois" main value={euros(o.projectedHorizonCents)} compare={<span className="tile-foot">{formatMonth(o.horizon[0])} → {formatMonth(o.horizon[o.horizon.length - 1])} · réel des {actualMonths.length} derniers mois : {euros(actualTotal)}</span>} />
       <Tile testid="revenue-runoff-remaining" label="Reste à facturer jusqu'à extinction" value={euros(o.remainingCents)} compare={<span className="tile-foot">{o.projects.projected} projet(s) projeté(s)</span>} />
@@ -140,8 +162,7 @@ function RunoffSection({ p, o }: { p: FinanceViewProps; o: Runoff }) {
       series={[
         { key: "actual", name: "Réel facturé", area: true, values: all.map((m) => (m in o.actual ? o.actual[m] : null)), reasons: all.map((m) => (m in o.actual ? (o.actual[m] === null ? "aucune échéance facturée" : null) : "mois à venir")) },
         { key: "runoff", name: "Portefeuille actuel, sans nouveau projet", dashed: true, area: true, color: "var(--chart-3)", values: all.map((m) => (m === lastActual ? o.actual[m] : m in o.projected ? o.projected[m] : null)), reasons: all.map((m) => (m in o.projected || m === lastActual ? null : "mois réel")) },
-      ]}
-      note={`${excluded} projet(s) non projeté(s) : ${o.projects.finished} terminé(s), ${o.projects.stale} avec une échéance attendue non facturée, ${o.projects.unknownCadence} au rythme illisible (une seule échéance dans le fichier), ${o.projects.unreadable} à l'échéance illisible.`} />
+      ]} />
     {o.outstanding ? <LineChart testid="revenue-outstanding-chart" title="Encours : capital restant dû des échéances du mois (€)" label="Capital restant dû porté par les factures d'échéance, par mois" categories={actualMonths.map((m) => formatMonth(m).split(" ")[0])} categoryTitles={actualMonths.map(formatMonth)} unit="eur"
       series={[{ key: "outstanding", name: "Capital restant dû", area: true, values: actualMonths.map((m) => o.outstanding![m]), reasons: actualMonths.map((m) => o.outstandingReason![m]) }]} /> : null}
     </div>
@@ -171,6 +192,66 @@ function Gauge({ value, target, testid }: { value: number | null; target: number
 
 type Board = { c: RevenueComparison | null; budget: FinanceCell | null; budgetName: string | null };
 
+// Tendance : flèche vers le haut verte en hausse, vers le bas rouge en baisse ; le montant lui-même reste en noir.
+function Trend({ share, big = false }: { share: number | null; big?: boolean }) {
+  if (share === null) return <span className="nd">n.d.</span>;
+  const cls = share > 0 ? "trend-good" : share < 0 ? "trend-bad" : undefined;
+  const arrow = share > 0 ? "▲ " : share < 0 ? "▼ " : "";
+  return big ? <span className="revenue-trend big"><b className={cls}>{arrow}</b>{pctText(share)}</span> : <b className={`revenue-trend ${cls ?? ""}`}>{arrow}{pctText(share)}</b>;
+}
+type Group = { key: string; label: string; cur: number; prev: number; share?: number; parts: { label: string; cur: number; share?: number }[] };
+function lineGroups(c: RevenueComparison | null, rules: SalesRules | null): Group[] {
+  if (!c?.lines || !rules?.pilot) return [];
+  const cat = (label: string) => rules.pilot!.lines.find((l) => l.label === label)?.category ?? null;
+  const tot = (rows: CompareRow[]) => {
+    const cur = rows.reduce<number | null>((t, r) => (t === null || r.currentTotal.cents === null ? null : t + r.currentTotal.cents), 0);
+    const prev = rows.reduce<number | null>((t, r) => (t === null || r.previousTotal.cents === null ? null : t + r.previousTotal.cents), 0);
+    return { cur, prev, share: cur !== null && prev ? (cur - prev) / Math.abs(prev) : undefined };
+  };
+  const of = (...ids: string[]) => c.lines!.filter((l) => ids.includes(cat(l.label) ?? ""));
+  const out: Group[] = [];
+  const push = (key: string, label: string, rows: CompareRow[], parts: { label: string; rows: CompareRow[] }[] = []) => {
+    if (!rows.length) return;
+    const t = tot(rows);
+    if (t.cur === null || t.prev === null) return;
+    out.push({ key, label, cur: t.cur, prev: t.prev, share: t.share, parts: parts.filter((x) => x.rows.length).map((x) => { const u = tot(x.rows); return { label: x.label, cur: u.cur ?? 0, share: u.share }; }) });
+  };
+  push("credit", "CA Crédit", of("credit", "gestion"), [{ label: "mises en service", rows: of("credit") }, { label: "frais de gestion", rows: of("gestion") }]);
+  push("dons", "CA Dons", of("dons"));
+  for (const l of of("divers")) push(`line-${l.key}`, `CA ${l.label}`, [l]);
+  push("partenariats", "CA Partenariats", of("partenariats"));
+  push("transactions", "CA Transactions", of("transactions"));
+  return out;
+}
+
+// Deux rangées d'étiquettes : CA HT, croissance, écart au budget, volume ; puis une étiquette par activité (Crédit, Dons, Divers…).
+function KpiRows({ p }: { p: FinanceViewProps }) {
+  const r = p.revenue!;
+  const rep = r.report!;
+  const c = r.comparison ?? null;
+  const months = rep.months;
+  const pb = r.pilot && !("reason" in r.pilot.budget) ? r.pilot.budget : null;
+  const groups = lineGroups(c, r.rules?.value ?? null);
+  return <>
+    <dl className="facts ms-tiles four finance-kpis revenue-kpis-plain" data-testid="revenue-kpis">
+      <Tile testid="revenue-kpi-ht" label="CA facturé HT" value={<Amount cell={rep.ht.total} />} nd={rep.ht.total.cents === null} sparkline={months.map((m) => rep.ht.months[m].cents)}
+        compare={<span className="tile-foot">{c ? <><Trend share={c.total.gapShare} /> vs {c.previousYear} (<Amount cell={c.total.previousTotal} />)</> : null}</span>} />
+      <Tile testid="revenue-kpi-growth" label={c ? `Croissance vs ${c.previousYear}` : "Croissance vs N-1"} value={c ? <Trend share={c.total.gapShare} big /> : "n.d."} nd={!c || c.total.gapShare === null} ndLong
+        compare={<span className="tile-foot">{c ? <>écart <Amount cell={c.total.gap} signed /></> : null}</span>} />
+      <Tile testid="revenue-kpi-budget" label="Écart au budget" value={pb ? <Amount cell={pb.gap} signed /> : "n.d."} nd={!pb || pb.gap.cents === null} ndLong
+        compare={<span className="tile-foot">{pb ? <><Trend share={pb.gapShare} /> · budget <Amount cell={pb.total} /></> : r.pilot && "reason" in r.pilot.budget ? r.pilot.budget.reason : null}</span>} />
+      <Tile testid="revenue-kpi-volume" label="Volume d'affaires" value={rep.volume ? <Amount cell={rep.volume.total.total} /> : "n.d."} nd={!rep.volume || rep.volume.total.total.cents === null} ndLong
+        sparkline={rep.volume ? months.map((m) => rep.volume!.total.months[m].cents) : undefined}
+        compare={<span className="tile-foot">{c?.volume ? <><Trend share={c.volume.gapShare} /> vs {c.previousYear} (<Amount cell={c.volume.previousTotal} />)</> : null}</span>} />
+    </dl>
+    {groups.length ? <dl className="facts ms-tiles finance-kpis revenue-kpis-plain revenue-kpis-lines" data-testid="revenue-kpis-lines">
+      {groups.map((g) => <Tile key={g.key} testid={`revenue-kpi-${g.key}`} label={g.label} value={euros(g.cur)}
+        compare={<span className="tile-foot">{g.share !== undefined ? <><Trend share={g.share} /> vs {c!.previousYear} ({euros(g.prev)})</> : null}
+          {g.parts.map((x) => <span key={x.label} className="revenue-kpi-part">dont {x.label} {euros(x.cur)}{x.share !== undefined ? <> · <Trend share={x.share} /></> : null}</span>)}</span>} />)}
+    </dl> : null}
+  </>;
+}
+
 // Tableau de bord du chiffre d'affaires (en-tête KPI, courbe centrale N / N-1, jauge et anneau, tableau et barres empilées).
 // Mêmes mois des deux années, mêmes correspondances ; un mois qu'aucun fichier ne couvre est n.d.
 function RevenueBoard({ p, b }: { p: FinanceViewProps; b: Board }) {
@@ -179,37 +260,23 @@ function RevenueBoard({ p, b }: { p: FinanceViewProps; b: Board }) {
   const c = b.c;
   const months = rep.months;
   const shortMonths = months.map((m) => formatMonth(m).split(" ")[0]);
+  const abbr = months.map((m) => MONTH_ABBR[Number(m.slice(5, 7)) - 1]);
   const lines = rep.lines ? [...rep.lines, ...(rep.unclassified && rep.unclassified.count ? [rep.unclassified] : [])] : null;
-  const arpu = (cents: number | null, n: number | null) => (cents === null || !n ? null : Math.round(cents / n));
-  const arpuN = arpu(rep.ht.total.cents, rep.customerCount);
-  const arpuPrev = c ? arpu(c.total.previousTotal.cents, c.customers.previous) : null;
-  const arpuShare = arpuN !== null && arpuPrev ? (arpuN - arpuPrev) / arpuPrev : null;
+  const pb = r.pilot && !("reason" in r.pilot.budget) ? r.pilot.budget : null;
   // Objectif de la jauge : budget choisi (ligne Chiffre d'affaires du budget sur la période), sinon CA N-1 complet.
-  const target = b.budget ? { label: `budget « ${b.budgetName} »`, cell: b.budget } : c ? { label: `CA ${c.previousYear} complet`, cell: c.total.previousFullYear } : null;
+  const target = pb ? { label: "budget", cell: pb.total } : b.budget ? { label: `budget « ${b.budgetName} »`, cell: b.budget } : c ? { label: `CA ${c.previousYear} complet`, cell: c.total.previousFullYear } : null;
   const bridge = c && c.lines && c.total.previousTotal.cents !== null && c.total.currentTotal.cents !== null && c.lines.every((l) => l.gap.cents !== null)
     ? { start: c.total.previousTotal.cents, end: c.total.currentTotal.cents, steps: c.lines.filter((l) => l.gap.cents !== 0).map((l) => ({ label: l.label, value: l.gap.cents! })) } : null;
   const cumul = (cells: Record<string, FinanceCell>) => { let t: number | null = 0; return months.map((m) => (t = t === null || cells[m].cents === null ? null : t + cells[m].cents!)); };
   const prevLabel = c ? `${c.previousYear} (mêmes mois)` : "N-1";
   return <>
-    <dl className="facts ms-tiles four finance-kpis" data-testid="revenue-kpis">
-      <Tile testid="revenue-kpi-ht" label="CA facturé HT" main value={<Amount cell={rep.ht.total} />} nd={rep.ht.total.cents === null} sparkline={months.map((m) => rep.ht.months[m].cents)}
-        compare={<span className="tile-foot">{rep.launches ? `${rep.launches.total} dossier(s) mis en service` : "mises en service n.d. (aucune ligne dans le volume)"}{c ? <> · {c.previousYear} : <Amount cell={c.total.previousTotal} /></> : null}</span>} />
-      <Tile testid="revenue-kpi-growth" label={c ? `Croissance vs ${c.previousYear}` : "Croissance vs N-1"} value={c ? pctText(c.total.gapShare) : "n.d."} nd={!c || c.total.gapShare === null} ndLong trend={c ? trendOf(c.total) : undefined}
-        sparkline={c ? months.map((m) => (c.total.current[m].cents === null || c.total.previous[m].cents === null ? null : c.total.current[m].cents! - c.total.previous[m].cents!)) : undefined}
-        compare={<span className="tile-foot">{c ? <>écart <Amount cell={c.total.gap} signed /> sur les mêmes mois</> : "aucune année précédente"}</span>} />
-      <Tile testid="revenue-kpi-arpu" label="CA moyen par client" value={arpuN === null ? "n.d." : <Money cents={arpuN} />} nd={arpuN === null} ndLong def={VENTES_TERMS.caParClient} slug={p.slug}
-        sparkline={months.map((m) => arpu(rep.ht.months[m].cents, rep.customersByMonth[m]))}
-        compare={<span className="tile-foot">{rep.customerCount} client(s){arpuPrev !== null ? <> · {c!.previousYear} : <Money cents={arpuPrev} /> ({pctText(arpuShare)})</> : null}</span>} />
-      <Tile testid="revenue-kpi-volume" label="Volume d'affaires" value={rep.volume ? <Amount cell={rep.volume.total.total} /> : "n.d."} nd={!rep.volume || rep.volume.total.total.cents === null} ndLong trend={c?.volume ? trendOf(c.volume) : undefined}
-        sparkline={rep.volume ? months.map((m) => rep.volume!.total.months[m].cents) : undefined}
-        compare={<span className="tile-foot">{c?.volume ? <>{c.previousYear} : <Amount cell={c.volume.previousTotal} /> · {pctText(c.volume.gapShare)}</> : rep.volume ? `colonne « ${rep.volume.column} »` : "aucune colonne de volume choisie"}</span>} />
-    </dl>
+    <KpiRows p={p} />
     {c && c.uncovered.previous.length ? <p className="notice" data-testid="revenue-compare-uncovered">n.d. — aucun fichier de factures {c.previousYear} en vigueur pour {monthList(c.uncovered.previous)}. <a href={`/e/${p.slug}/donnees/sales`}>Déposer les factures {c.previousYear}</a>.</p> : null}
 
     <div className="revenue-board">
       <section className="panel finance-section" data-testid="revenue-compare">
         <h2>{c ? `Chiffre d'affaires HT ${c.year} et ${c.previousYear}` : "Chiffre d'affaires HT par mois"}<GlossaryLink slug={p.slug} term={VENTES_TERMS.comparaison} /></h2>
-        <LineChart testid="revenue-compare-chart" label={`Chiffre d'affaires HT par mois${c ? `, ${c.year} et ${c.previousYear}` : ""}`} categories={shortMonths} categoryTitles={months.map(formatMonth)} unit="eur" zero height={300}
+        <LineChart testid="revenue-compare-chart" label={`Chiffre d'affaires HT par mois${c ? `, ${c.year} et ${c.previousYear}` : ""}`} categories={abbr} categoryTitles={months.map(formatMonth)} unit="eur" zero height={220}
           series={[
             ...(c ? [{ key: "previous", name: String(c.previousYear), dashed: true, color: PREVIOUS, values: months.map((m) => c.total.previous[m].cents), reasons: months.map((m) => c.total.previous[m].reason) }] : []),
             { key: "current", name: c ? String(c.year) : "CA HT", area: true, color: "var(--chart-1)", values: months.map((m) => rep.ht.months[m].cents), reasons: months.map((m) => rep.ht.months[m].reason) },
@@ -219,13 +286,13 @@ function RevenueBoard({ p, b }: { p: FinanceViewProps; b: Board }) {
             series={[
               { key: "previous", name: String(c.previousYear), dashed: true, color: PREVIOUS, values: cumul(c.total.previous), reasons: months.map((m) => c.total.previous[m].reason) },
               { key: "current", name: String(c.year), area: true, color: "var(--chart-1)", values: cumul(c.total.current), reasons: months.map((m) => c.total.current[m].reason) },
-            ]} note="Un mois n.d. interrompt la courbe : le cumul n'est pas prolongé au-delà." />
+            ]} height={200} />
         </Detail> : null}
       </section>
       <section className="panel finance-section revenue-side">
         <h2>Objectif</h2>
         <Gauge testid="revenue-gauge" value={rep.ht.total.cents} target={target?.cell.cents ?? null} />
-        <p className="desc revenue-gauge-foot" data-testid="revenue-gauge-foot">{target ? (target.cell.cents === null ? <>n.d. — {target.label} : {target.cell.reason}</> : <><Amount cell={rep.ht.total} /> sur <Amount cell={target.cell} /> ({target.label})</>) : "n.d. — aucun budget choisi et aucune année précédente."}{b.budget ? null : <> Choisis un budget dans la barre de filtres pour le prendre comme objectif.</>}</p>
+        <p className="desc revenue-gauge-foot" data-testid="revenue-gauge-foot">{target ? (target.cell.cents === null ? <>n.d. — {target.label} : {target.cell.reason}</> : <><Amount cell={rep.ht.total} /> sur <Amount cell={target.cell} /> ({target.label})</>) : "n.d. — aucun budget choisi et aucune année précédente."}</p>
         {lines ? <DonutChart testid="revenue-lines-donut" title="Répartition par ligne d'activité" label="Répartition du chiffre d'affaires HT par ligne d'activité" unit="eur" centerLabel="CA HT"
           parts={lines.map((l, i) => ({ key: l.key, name: l.label, value: l.total.cents !== null && l.total.cents < 0 ? null : l.total.cents, reason: l.total.cents !== null && l.total.cents < 0 ? "montant négatif (avoirs)" : l.total.reason, color: `var(--chart-${[1, 3, 4, 6, 2, 8][i % 6]})` }))} /> : null}
       </section>
@@ -235,9 +302,9 @@ function RevenueBoard({ p, b }: { p: FinanceViewProps; b: Board }) {
       <section className="panel finance-section">
         <h2>{c ? `Par ligne d'activité : ${c.year} et ${c.previousYear}` : "Par ligne d'activité"}</h2>
         {c ? <div className="table-wrap scroll" tabIndex={0} role="region" aria-label={`Comparaison ${c.year} et ${c.previousYear} par ligne d'activité`}>
-          <table className="data-table sticky sticky-first finance-table" data-testid="revenue-compare-table">
-            <thead><tr><th scope="col">Ligne d&apos;activité</th><th scope="col" className="num">{c.year}</th><th scope="col" className="num">{prevLabel}</th><th scope="col" className="num">Écart</th><th scope="col" className="num">Écart %</th><th scope="col" className="num">{c.previousYear} complet</th></tr></thead>
-            <tbody>{[...(c.lines ?? []), c.total, ...(c.volume ? [c.volume] : [])].map((row) => <tr key={row.key} className={row === c.total ? "finance-result" : undefined}><th scope="row">{row.label}</th><td className="num"><Amount cell={row.currentTotal} /></td><td className="num"><Amount cell={row.previousTotal} /></td><td className={`num ${trendOf(row) ?? ""}`}><Amount cell={row.gap} signed /></td><td className={`num ${trendOf(row) ?? ""}`}>{pctText(row.gapShare)}</td><td className="num"><Amount cell={row.previousFullYear} /></td></tr>)}</tbody>
+          <table className="data-table sticky sticky-first finance-table compact" data-testid="revenue-compare-table">
+            <thead><tr><th scope="col">Ligne d&apos;activité</th><th scope="col" className="num">{c.year}</th><th scope="col" className="num">{prevLabel}</th><th scope="col" className="num">Écart</th><th scope="col" className="num">Écart %</th></tr></thead>
+            <tbody>{[...(c.lines ?? []), c.total, ...(c.volume ? [c.volume] : [])].map((row) => <tr key={row.key} className={row === c.total ? "finance-result" : undefined}><th scope="row">{row.label}</th><td className="num"><Amount cell={row.currentTotal} /></td><td className="num"><Amount cell={row.previousTotal} /></td><td className={`num ${trendOf(row) ?? ""}`}><Amount cell={row.gap} signed /></td><td className={`num ${trendOf(row) ?? ""}`}>{pctText(row.gapShare)}</td></tr>)}</tbody>
           </table>
         </div> : <RowsTable rows={lines ?? []} total={rep.ht} months={[]} title="Ligne d'activité" testid="revenue-compare-table" share={rep.ht.total} />}
         {c ? <Detail label="Détail par mois et par ligne">
@@ -258,7 +325,7 @@ function RevenueBoard({ p, b }: { p: FinanceViewProps; b: Board }) {
       </section>
       <section className="panel finance-section">
         <h2>CA HT par mois et par ligne d&apos;activité</h2>
-        {lines ? <BarChart testid="revenue-lines-chart" label="Chiffre d'affaires facturé par ligne d'activité et par mois" categories={shortMonths} categoryTitles={months.map(formatMonth)} series={lines.map((l, i) => ({ key: l.key, name: l.label, color: `var(--chart-${[1, 3, 4, 6, 2, 8][i % 6]})`, values: months.map((m) => l.months[m].cents), reasons: months.map((m) => l.months[m].reason) }))} unit="eur" mode="stacked" toggle />
+        {lines ? <BarChart testid="revenue-lines-chart" label="Chiffre d'affaires facturé par ligne d'activité et par mois" categories={abbr} height={240} stackTotals categoryTitles={months.map(formatMonth)} series={lines.map((l, i) => ({ key: l.key, name: l.label, color: `var(--chart-${[1, 3, 4, 6, 2, 8][i % 6]})`, values: months.map((m) => l.months[m].cents), reasons: months.map((m) => l.months[m].reason) }))} unit="eur" mode="stacked" toggle />
           : <RowsTable rows={[]} total={rep.ht} months={months} title="Total" testid="revenue-lines-table-total" />}
       </section>
     </div>
@@ -266,7 +333,7 @@ function RevenueBoard({ p, b }: { p: FinanceViewProps; b: Board }) {
     {c ? <section className="panel finance-section" data-testid="revenue-compare-bridge-section">
       <h2>Du CA {c.previousYear} au CA {c.year}, ligne par ligne</h2>
       {bridge ? <WaterfallChart testid="revenue-compare-bridge" label={`Passage du chiffre d'affaires HT ${c.previousYear} au chiffre d'affaires HT ${c.year} par ligne d'activité`} trend="gain"
-        startLabel={`CA ${c.previousYear}`} endLabel={`CA ${c.year}`} start={bridge.start} end={bridge.end} steps={bridge.steps} unit="eur" note="Mêmes mois des deux années. Chaque marche est l'écart d'une ligne d'activité : vert pour une hausse, corail pour une baisse." />
+        startLabel={`CA ${c.previousYear}`} endLabel={`CA ${c.year}`} start={bridge.start} end={bridge.end} steps={bridge.steps} unit="eur" />
         : <p className="notice" data-testid="revenue-compare-bridge-nd">n.d. — pont {c.previousYear} → {c.year} incalculable : {c.lines ? "un montant de la période est n.d." : "aucune correspondance de lignes d'activité."}</p>}
     </section> : null}
   </>;
@@ -281,8 +348,8 @@ export function themeStyle(colors: ChartColors | undefined): CSSProperties | und
   if (colors.down) vars["--bad"] = colors.down;
   if (colors.current) vars["--year-current"] = colors.current;
   if (colors.previous) vars["--year-previous"] = colors.previous;
-  // Tableau de bord : les catégories de revenu prennent les séries dans l'ordre Dons, Crédit, Gestion, Partenariats, Divers.
-  ["dons", "credit", "gestion", "partenariats", "divers"].forEach((k, i) => { if (colors.series[i]) vars[`--cat-${k}`] = colors.series[i]; });
+  // Tableau de bord : les catégories de revenu prennent les séries dans l'ordre Dons, Crédit, Gestion, Partenariats, Divers, Transactions.
+  ["dons", "credit", "gestion", "partenariats", "divers", "transactions"].forEach((k, i) => { if (colors.series[i]) vars[`--cat-${k}`] = colors.series[i]; });
   // L'année en cours colore aussi la valeur principale et la mini-courbe des cartes.
   if (colors.current) vars["--blue"] = colors.current;
   return vars as CSSProperties;
@@ -327,6 +394,14 @@ function RulesForm({ p }: { p: FinanceViewProps }) {
     </table></div> : <p className="desc">Enregistre d&apos;abord les lignes d&apos;activité : leur catégorie et leur activité se choisissent ensuite ici.</p>}
     {rules?.pilot || !rules?.lines.length ? null : <p className="notice" data-testid="sales-pilot-suggested">Catégories et activités proposées d&apos;après les libellés : vérifie-les, puis enregistre. Rien n&apos;est appliqué au tableau de bord avant l&apos;enregistrement.</p>}
     <label className="checkbox-row" data-testid="sales-pilot-released"><input type="checkbox" name="releasedAtInvoice" defaultChecked={rules?.pilot?.releasedAtInvoice ?? false} /> Les factures des lignes comptées dans le volume sont émises au déblocage des fonds (leur volume = financement débloqué)</label>
+    <h3>Budget de CA par catégorie (facultatif)<GlossaryLink slug={p.slug} term={VENTES_TERMS.ecartBudget} /></h3>
+    <p className="desc">Colle pour chaque catégorie budgétée la ligne de douze mois de ton fichier (janvier à décembre, séparés par une tabulation ou « ; »). Une catégorie laissée vide n&apos;est pas budgétée. Ce budget remplace, sur l&apos;onglet CA, le budget choisi dans les filtres.</p>
+    <div className="inline-form" data-testid="sales-budget">
+      <div className="field-row"><label htmlFor="sales-budget-year">Année</label><input className="input" id="sales-budget-year" name="budgetYear" type="number" min={2000} max={2100} defaultValue={rules?.budget?.year ?? new Date().getFullYear()} /></div>
+      <div className="field-row"><label htmlFor="sales-budget-unit">Montants collés en</label><select className="select" id="sales-budget-unit" name="budgetUnit" defaultValue="e" data-keep><option value="e">euros</option><option value="k">milliers d&apos;euros (k€)</option></select></div>
+    </div>
+    {REVENUE_CATEGORIES.map((c) => { const m = rules?.budget?.categories[c.id]; return <div className="field-row" key={c.id}><label htmlFor={`sales-budget-${c.id}`}>{c.label}</label>
+      <input className="input" id={`sales-budget-${c.id}`} name={`budget-${c.id}`} defaultValue={m ? Object.keys(m).sort().map((k) => (m[k] / 100).toFixed(2).replace(".", ",")).join(" ; ") : ""} placeholder="12 montants, janvier → décembre" maxLength={400} /></div>; })}
     {listed.length ? <details><summary>Valeurs présentes dans le fichier</summary><ul className="desc">{listed.map(([c, vals]) => <li key={c}><strong>{c}</strong> : {vals.map((v) => (v === "" ? "(vide)" : v)).join(" · ")}</li>)}</ul></details> : null}
     <div className="inline-form">
       <div className="field-row"><label htmlFor="sales-volume-column">Colonne du volume d&apos;affaires</label><select className="select" id="sales-volume-column" name="volumeColumn" defaultValue={col(rules?.volumeColumn)} data-keep>{options}</select></div>
@@ -352,7 +427,7 @@ function RulesForm({ p }: { p: FinanceViewProps }) {
     <h3>Couleurs des graphiques (facultatif)</h3>
     <p className="desc">Charte de l&apos;espace pour cet onglet, en #RRGGBB. Laisse vide pour garder les couleurs de Clair. Sans couleur d&apos;année, l&apos;année précédente reste grise.</p>
     <div className="inline-form" data-testid="sales-rules-colors">
-      <div className="field-row"><label htmlFor="sales-color-series">Séries, dans l&apos;ordre : Dons, Crédit, Gestion, Partenariats, Divers ({MAX_SERIES_COLORS} au plus)</label><input className="input" id="sales-color-series" name="colorSeries" defaultValue={colors?.series.join(", ") ?? ""} placeholder="#RRGGBB, #RRGGBB…" maxLength={80} /></div>
+      <div className="field-row"><label htmlFor="sales-color-series">Séries, dans l&apos;ordre : Dons, Crédit, Gestion, Partenariats, Divers, Transactions ({MAX_SERIES_COLORS} au plus)</label><input className="input" id="sales-color-series" name="colorSeries" defaultValue={colors?.series.join(", ") ?? ""} placeholder="#RRGGBB, #RRGGBB…" maxLength={80} /></div>
       <div className="field-row"><label htmlFor="sales-color-up">Hausse</label><input className="input" id="sales-color-up" name="colorUp" defaultValue={colors?.up ?? ""} placeholder="#RRGGBB" maxLength={7} /></div>
       <div className="field-row"><label htmlFor="sales-color-current">Année en cours</label><input className="input" id="sales-color-current" name="colorCurrent" defaultValue={colors?.current ?? ""} placeholder="#RRGGBB" maxLength={7} /></div>
       <div className="field-row"><label htmlFor="sales-color-previous">Année précédente</label><input className="input" id="sales-color-previous" name="colorPrevious" defaultValue={colors?.previous ?? ""} placeholder="#RRGGBB" maxLength={7} /></div>
@@ -367,6 +442,7 @@ function RulesSummary({ p }: { p: FinanceViewProps }) {
   return <ul className="desc" data-testid="sales-rules-summary">
     {rules.lines.map((l) => <li key={l.label}><strong>{l.label}</strong> : {l.when.map((c) => `${c.column} = « ${c.value} »`).join(" et ")}{l.volume ? " · dans le volume" : ""}</li>)}
     <li>Tableau de bord : {rules.pilot ? <>{rules.pilot.lines.map((l) => `${l.label} → ${REVENUE_CATEGORIES.find((c) => c.id === l.category)?.label ?? "Non ventilé"}${l.activity ? ` (${ACTIVITIES.find((a) => a.id === l.activity)!.label.toLowerCase()})` : ""}`).join(" ; ")}{rules.pilot.releasedAtInvoice ? " · factures de collecte émises au déblocage" : ""}</> : "non paramétré"}</li>
+    <li>Budget de CA : {rules.budget ? `${rules.budget.year} · ${(Object.keys(rules.budget.categories) as (keyof typeof rules.budget.categories)[]).map((k) => `${REVENUE_CATEGORIES.find((c) => c.id === k)?.label} ${formatEuros(Object.values(rules.budget!.categories[k]!).reduce((t, v) => t + v, 0))}`).join(" ; ")}` : "non saisi (budget du Studio Finance)"}</li>
     <li>Volume d&apos;affaires : {rules.volumeColumn ? `colonne « ${rules.volumeColumn} »` : "non suivi"}</li>
     <li>France / export : {rules.geoColumn ? `colonne « ${rules.geoColumn} », France = ${rules.domestic.join(", ")}` : "non suivi"}</li>
     <li>Colonnes équivalentes : {rules.aliases?.length ? rules.aliases.map((a) => `« ${a.from} » lue comme « ${a.to} »`).join(" ; ") : "aucune"}</li>
@@ -387,6 +463,31 @@ export function RevenueSettings({ p }: { p: FinanceViewProps }) {
   </section>;
 }
 
+function ContributorsSection({ k }: { k: Contributors }) {
+  const label = (id: string) => REVENUE_CATEGORIES.find((c) => c.id === id)?.label ?? id;
+  const share = (v: number | null) => (v === null ? "n.d." : `${(v * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`);
+  return <section className="panel finance-section" data-testid="revenue-contributors">
+    <h2>Top contributeurs {k.year} et {k.previousYear}</h2>
+    {k.rankings === null ? <p className="notice">n.d. — {k.reason}</p> : <div className="revenue-launch-lines">{k.rankings.map((g) => <div key={g.category}>
+      <h3>{label(g.category)}{g.lines.length ? ` (${g.lines.join(", ")})` : ""}</h3>
+      {!g.lines.length ? <p className="notice">n.d. — aucune ligne d&apos;activité rangée dans cette catégorie (Réglages du chiffre d&apos;affaires).</p>
+        : !g.rows.length ? <p className="notice">Aucune facture {k.year} sur ces mois.</p>
+        : <div className="table-wrap scroll" tabIndex={0} role="region" aria-label={`Top contributeurs ${label(g.category)}`}>
+          <table className="data-table sticky sticky-first finance-table" data-testid={`revenue-contributors-${g.category}`}>
+            <thead><tr><th scope="col">Rang</th><th scope="col">Client</th><th scope="col" className="num">CA HT {k.year}</th><th scope="col" className="num">CA HT {k.previousYear}</th><th scope="col" className="num">Écart</th><th scope="col" className="num">Part {k.year}</th></tr></thead>
+            <tbody>
+              {g.rows.map((x) => { const d = x.currentCents - x.previousCents; return <tr key={x.customer}>
+                <td>{x.currentRank} <span className="muted">({x.previousRank ?? "nouveau"})</span></td><th scope="row">{x.customer}</th>
+                <td className="num">{euros(x.currentCents)}</td><td className="num">{x.previousRank === null ? "—" : euros(x.previousCents)}</td>
+                <td className={`num ${d > 0 ? "trend-good" : d < 0 ? "trend-bad" : ""}`}>{euros(d)}</td><td className="num">{share(x.share)}</td></tr>; })}
+              <tr className="finance-result"><td /><th scope="row">Total catégorie ({g.currentCount} clients en {k.year}, {g.previousCount} en {k.previousYear})</th><td className="num">{euros(g.currentTotal)}</td><td className="num">{euros(g.previousTotal)}</td><td className="num">{euros(g.currentTotal - g.previousTotal)}</td><td /></tr>
+            </tbody>
+          </table>
+        </div>}
+    </div>)}</div>}
+  </section>;
+}
+
 export function RevenueView({ p }: { p: FinanceViewProps }) {
   const r = p.revenue;
   const salesHref = `/e/${p.slug}/donnees/sales`;
@@ -403,9 +504,9 @@ export function RevenueView({ p }: { p: FinanceViewProps }) {
   const top10 = rep.customers.some((c) => c.share === null) ? null : rep.customers.reduce((t, c) => t + (c.share ?? 0), 0);
   const maxShare = Math.max(0, ...rep.customers.map((c) => c.share ?? 0));
   return <div className="revenue-theme" style={themeStyle(r.rules?.value.colors)} data-testid={r.rules?.value.colors ? "revenue-theme-custom" : undefined}>
-    {r.cutAfter ? <p className="notice" data-testid="revenue-cut">Période arrêtée à {formatMonth(r.cutAfter)}, dernier mois couvert par les factures en vigueur : les deux années sont comparées à dates constantes.</p> : null}
     <RevenueBoard p={p} b={{ c: r.comparison ?? null, budget, budgetName: p.selectedBudget?.name ?? null }} />
     <LaunchesSection p={p} rep={rep} c={r.comparison ?? null} />
+    {r.contributors ? <ContributorsSection k={r.contributors} /> : null}
 
     {r.rates ? <RatesSection p={p} rates={r.rates} months={months} /> : null}
     {r.runoff ? <RunoffSection p={p} o={r.runoff} /> : null}
@@ -468,5 +569,219 @@ export function RevenueView({ p }: { p: FinanceViewProps }) {
     </section>
 
     <p className="desc revenue-settings-link"><a href={`/e/${p.slug}/studio-finance?vue=revenue&reglages=1`} data-testid="revenue-settings-link">Réglages du chiffre d&apos;affaires</a></p>
+  </div>;
+}
+
+/** Synthèse (« Dashboard Revenus ») : une page pour la direction, lisible par un lecteur, en trois parties : vue exécutive,
+ * premiers clients crédit et don, portefeuille et taux. Aucun réglage ; ce que les sources ne disent pas reste n.d. */
+const CAT_COLOR = (id: string) => `var(--cat-${id})`;
+const pctOf = (part: number | null, whole: number | null) => (part === null || !whole ? null : part / whole);
+const pctFmt = (v: number | null, digits = 1) => (v === null ? "n.d." : `${(v * 100).toLocaleString("fr-FR", { minimumFractionDigits: digits, maximumFractionDigits: digits })} %`);
+
+function SynthesisPeriods({ p, months }: { p: FinanceViewProps; months: string[] }) {
+  const y = String(p.year);
+  const last = months.at(-1) ?? `${y}-12`;
+  const lastN = Number(last.slice(5, 7));
+  const mm = (n: number) => `${y}-${String(n).padStart(2, "0")}`;
+  const link = (from: string, to: string) => {
+    const q = new URLSearchParams({ vue: "revenue", annee: y, debut: from, fin: to, ca: "synthese" });
+    if (p.revenue?.compareYear) q.set("comparaison", String(p.revenue.compareYear));
+    return `/e/${p.slug}/studio-finance?${q}`;
+  };
+  const short = (m: string) => MONTH_ABBR[Number(m.slice(5, 7)) - 1];
+  const presets = [
+    { label: `${short(mm(1))} → ${short(last)} ${y}`, from: mm(1), to: last },
+    ...(lastN >= 8 ? [{ label: "Été (juil. – août)", from: mm(7), to: mm(8) }] : []),
+    ...(lastN >= 2 ? [{ label: `${short(mm(lastN - 1))} – ${short(last)}`, from: mm(lastN - 1), to: last }] : []),
+  ];
+  return <nav className="seg synthesis-periods" aria-label="Période" data-testid="synthesis-periods">
+    {presets.map((x) => <a key={x.label} className="btn small" href={link(x.from, x.to)} aria-current={p.from === x.from && p.to === x.to ? "page" : undefined}>{x.label}</a>)}
+  </nav>;
+}
+
+type CatLine = { id: string; label: string; cur: number | null; prev: number | null; budget: number | null };
+function categoryLines(p: FinanceViewProps, months: string[]): CatLine[] {
+  const r = p.revenue!;
+  const d = r.pilot;
+  const c = r.comparison ?? null;
+  const rules = r.rules?.value ?? null;
+  if (!d || !rules?.pilot) return [];
+  const catOf = (label: string) => rules.pilot!.lines.find((l) => l.label === label)?.category ?? null;
+  const b = rules.budget && rules.budget.year === p.year ? rules.budget : null;
+  return d.categories.filter((x) => x.id !== "non-ventile").map((x) => {
+    const rows = c?.lines?.filter((l) => catOf(l.label) === x.id) ?? [];
+    const prev = c && rows.length ? rows.reduce<number | null>((t, l) => (t === null || l.previousTotal.cents === null ? null : t + l.previousTotal.cents), 0) : null;
+    const bm = b?.categories[x.id as RevenueCategoryId];
+    const budget = bm ? months.reduce<number | null>((t, m) => (t === null || bm[m] === undefined ? null : t + bm[m]), 0) : null;
+    return { id: x.id, label: x.label, cur: x.total.cents, prev, budget };
+  });
+}
+type RevenueCategoryId = (typeof REVENUE_CATEGORIES)[number]["id"];
+
+function TopTable({ g, year, previousYear, testid, withVolume }: { g: Contributors extends infer K ? K extends { rankings: (infer R)[] } ? R : never : never; year: number; previousYear: number; testid: string; withVolume: boolean }) {
+  return <div className="table-wrap scroll" tabIndex={0} role="region" aria-label={testid}>
+    <table className="data-table finance-table compact synthesis-top-table" data-testid={testid}>
+      <thead><tr><th scope="col">#</th><th scope="col">Client</th>{withVolume ? <th scope="col" className="num">Volume {year}</th> : null}<th scope="col" className="num">CA HT {year}</th>{withVolume ? <th scope="col" className="num">Taux</th> : null}<th scope="col" className="num">vs {previousYear}</th></tr></thead>
+      <tbody>{g.rows.map((x) => {
+        const share = x.previousRank === null || !x.previousCents ? null : (x.currentCents - x.previousCents) / Math.abs(x.previousCents);
+        const rate = x.currentVolumeCents ? x.currentCents / x.currentVolumeCents : null;
+        return <tr key={x.customer}><td>{x.currentRank}</td><th scope="row">{x.customer}</th>
+          {withVolume ? <td className="num">{x.currentVolumeCents === null ? <span className="nd">n.d.</span> : euros(x.currentVolumeCents)}</td> : null}
+          <td className="num"><b>{euros(x.currentCents)}</b></td>
+          {withVolume ? <td className="num">{rate === null ? "n.d." : pctFmt(rate, 2)}</td> : null}
+          <td className="num">{x.previousRank === null ? <span className="muted">nouveau</span> : <Trend share={share} />}</td></tr>;
+      })}</tbody>
+    </table>
+  </div>;
+}
+
+export function RevenueSynthesis({ p }: { p: FinanceViewProps }) {
+  const r = p.revenue;
+  if (!r || !r.ledger || !r.report) return <section className="panel finance-section"><h2>Synthèse du chiffre d&apos;affaires</h2><p className="notice" data-testid="revenue-nd">n.d. — aucun fichier de factures clients appliqué.</p></section>;
+  const rep = r.report;
+  const c = r.comparison ?? null;
+  const months = rep.months;
+  const abbr = months.map((m) => MONTH_ABBR[Number(m.slice(5, 7)) - 1]);
+  const d = r.pilot ?? null;
+  const pb = d && !("reason" in d.budget) ? d.budget : null;
+  const target = pb ? { label: "budget", cell: pb.total } : c ? { label: `CA ${c.previousYear} complet`, cell: c.total.previousFullYear } : null;
+  const cl = c?.launches ?? null;
+  const k = r.contributors;
+  const cats = categoryLines(p, months);
+  const total = rep.ht.total.cents;
+  const creditShare = pctOf(cats.filter((x) => x.id === "credit" || x.id === "gestion").reduce<number | null>((t, x) => (t === null || x.cur === null ? null : t + x.cur), 0), total);
+  const donsShare = pctOf(cats.find((x) => x.id === "dons")?.cur ?? null, total);
+  const noCost = "coûts par activité non chargés (les factures n'en portent pas)";
+  const bridge = c && c.lines && c.total.previousTotal.cents !== null && c.total.currentTotal.cents !== null && c.lines.every((l) => l.gap.cents !== null)
+    ? { start: c.total.previousTotal.cents, end: c.total.currentTotal.cents, steps: c.lines.filter((l) => l.gap.cents !== 0).map((l) => ({ label: l.label, value: l.gap.cents! })) } : null;
+  const best = bridge?.steps.reduce<{ label: string; value: number } | null>((m, x) => (x.value > 0 && (!m || x.value > m.value) ? x : m), null) ?? null;
+  const worst = bridge?.steps.reduce<{ label: string; value: number } | null>((m, x) => (x.value < 0 && (!m || x.value < m.value) ? x : m), null) ?? null;
+  // Saisonnalité : CA par catégorie empilé, budget et année précédente en lignes.
+  const rules = r.rules?.value ?? null;
+  const bud = rules?.budget && rules.budget.year === p.year ? rules.budget : null;
+  const budgetMonth = (m: string) => (pb ? pb.months[m]?.cents ?? null : null);
+  const top10 = rep.customers.some((x) => x.share === null) ? null : rep.customers.reduce((t, x) => t + (x.share ?? 0), 0);
+  const top10Cents = rep.customers.reduce<number | null>((t, x) => (t === null || x.total.cents === null ? null : t + x.total.cents), 0);
+  const ranking = (id: string) => (k && k.rankings ? k.rankings.find((g) => g.category === id) ?? null : null);
+  const basket = (id: string) => { const g = ranking(id); return g && g.rows.length ? Math.round(g.rows.reduce((t, x) => t + x.currentCents, 0) / g.rows.length) : null; };
+  const o = r.runoff ?? null;
+  const outMonths = o?.outstanding ? Object.keys(o.actual).filter((m) => o.outstanding![m] !== null) : [];
+  const outFirst = outMonths.length ? o!.outstanding![outMonths[0]]! : null;
+  const outLast = outMonths.length ? o!.outstanding![outMonths[outMonths.length - 1]]! : null;
+  const rates = r.rates ?? null;
+  const geoShare = rep.geo && rep.geo.export.total.cents !== null && total ? rep.geo.export.total.cents / total : null;
+  return <div className="revenue-theme revenue-synthesis" style={themeStyle(rules?.colors)} data-testid="revenue-synthesis">
+    <div className="synthesis-head">
+      <p className="pilot-asof desc" data-testid="synthesis-asof">{months.length ? `${formatMonth(months[0])} → ${formatMonth(months[months.length - 1])}` : null}{c ? ` · comparé à ${c.previousYear}, mêmes mois` : null}{d?.asOf ? ` · arrêté au ${formatDate(d.asOf)}` : null}</p>
+      <SynthesisPeriods p={p} months={months} />
+    </div>
+    <nav className="tabs synthesis-nav" aria-label="Parties de la synthèse" data-testid="synthesis-nav">
+      <a href="#synthese-executive">Vue exécutive</a><a href="#synthese-clients">Top 10 crédit et don</a><a href="#synthese-portefeuille">Portefeuille et taux</a>
+    </nav>
+
+    <div id="synthese-executive" className="synthesis-part">
+      <KpiRows p={p} />
+      <dl className="facts ms-tiles finance-kpis revenue-kpis-plain revenue-kpis-lines" data-testid="synthesis-margins">
+        <Tile testid="synthesis-margin-global" label="Taux de marge global" value="n.d." nd ndLong compare={<span className="tile-foot">{noCost}</span>} />
+        <Tile testid="synthesis-margin-credit" label="Marge activité Crédit" value="n.d." nd ndLong compare={<span className="tile-foot">Crédit = {pctFmt(creditShare)} du CA · {noCost}</span>} />
+        <Tile testid="synthesis-margin-dons" label="Marge activité Dons" value="n.d." nd ndLong compare={<span className="tile-foot">Dons = {pctFmt(donsShare)} du CA · {noCost}</span>} />
+      </dl>
+      <div className="revenue-board">
+        <section className="panel finance-section" data-testid="synthesis-seasonality">
+          <h2>Saisonnalité{c ? ` ${c.year}, ${c.previousYear}` : ""}{pb ? " et budget" : ""}</h2>
+          {d ? <BarChart testid="synthesis-seasonality-chart" label="Chiffre d'affaires HT par mois et par catégorie, avec le budget et l'année précédente" mode="stacked" stackTotals height={240}
+            categories={abbr} categoryTitles={months.map(formatMonth)} unit="eur"
+            series={d.categories.filter((x) => x.count > 0).map((x) => ({ key: x.id, name: x.label, color: CAT_COLOR(x.id), values: months.map((m) => x.months[m]?.cents ?? null), reasons: months.map((m) => x.months[m]?.reason ?? null) }))}
+            overlay={[
+              ...(pb ? [{ key: "budget", name: `Budget ${p.year}`, color: "var(--chart-ink)", values: months.map(budgetMonth) }] : []),
+              ...(c ? [{ key: "previous", name: `Réel ${c.previousYear}`, dashed: true, color: YEAR_PREVIOUS, values: months.map((m) => c.total.previous[m].cents), reasons: months.map((m) => c.total.previous[m].reason) }] : []),
+            ]} /> : <p className="nd">n.d. — catégories de revenu non réglées.</p>}
+        </section>
+        <section className="panel finance-section revenue-side">
+          <h2>Avancement</h2>
+          <Gauge testid="synthesis-gauge" value={total} target={target?.cell.cents ?? null} />
+          <p className="desc revenue-gauge-foot" data-testid="synthesis-gauge-foot">{target ? (target.cell.cents === null ? <>n.d. — {target.label}</> : <><Amount cell={rep.ht.total} /> sur <Amount cell={target.cell} /> ({target.label})</>) : "n.d. — aucun budget ni année précédente."}</p>
+        </section>
+      </div>
+      <div className="synthesis-stack">
+        {c ? <section className="panel finance-section" data-testid="synthesis-bridge">
+          <h2>Du CA {c.previousYear} au CA {c.year}</h2>
+          {bridge ? <><WaterfallChart testid="synthesis-bridge-chart" label={`Passage du CA HT ${c.previousYear} au CA HT ${c.year} par ligne d'activité`} trend="gain" startLabel={`CA ${c.previousYear}`} endLabel={`CA ${c.year}`} start={bridge.start} end={bridge.end} steps={bridge.steps} unit="eur" />
+            <div className="synthesis-drivers">
+              <p className="synthesis-driver good" data-testid="synthesis-driver-up"><span>Moteur principal</span><b>{best ? <>{best.label} (+{formatEuros(best.value)})</> : "aucun"}</b></p>
+              <p className="synthesis-driver bad" data-testid="synthesis-driver-down"><span>Principal repli</span><b>{worst ? <>{worst.label} ({formatEuros(worst.value)})</> : "aucun"}</b></p>
+            </div></> : <p className="nd">n.d. — un mois {c.previousYear} n&apos;est pas couvert par un fichier de factures.</p>}
+        </section> : null}
+        <section className="panel finance-section" data-testid="synthesis-lines">
+          <h2>Par catégorie{c ? ` : ${c.year}, ${c.previousYear}` : ""}{bud ? " et budget" : ""}</h2>
+          <div className="table-wrap scroll" tabIndex={0} role="region" aria-label="CA par catégorie">
+            <table className="data-table finance-table compact" data-testid="synthesis-lines-table">
+              <thead><tr><th scope="col">Catégorie</th><th scope="col" className="num">{p.year}</th>{c ? <><th scope="col" className="num">{c.previousYear}</th><th scope="col" className="num">Écart</th></> : null}{bud ? <><th scope="col" className="num">Budget</th><th scope="col" className="num">Réalisé</th></> : null}</tr></thead>
+              <tbody>{cats.map((x) => { const g = x.cur === null || x.prev === null ? null : x.cur - x.prev; return <tr key={x.id}>
+                <th scope="row"><i className="swatch" style={{ background: CAT_COLOR(x.id) }} aria-hidden="true" /> {x.label}</th>
+                <td className="num"><b>{x.cur === null ? "n.d." : euros(x.cur)}</b></td>
+                {c ? <><td className="num">{x.prev === null ? "n.d." : euros(x.prev)}</td><td className={`num ${g === null || g === 0 ? "" : g > 0 ? "trend-good" : "trend-bad"}`}>{g === null ? "n.d." : <>{euros(g)} <Trend share={x.prev ? g / Math.abs(x.prev) : null} /></>}</td></> : null}
+                {bud ? <><td className="num">{x.budget === null ? "—" : euros(x.budget)}</td><td className="num">{x.budget ? pctFmt(pctOf(x.cur, x.budget), 0) : "—"}</td></> : null}
+              </tr>; })}
+                <tr className="finance-result"><th scope="row">CA HT</th><td className="num">{total === null ? "n.d." : euros(total)}</td>{c ? <><td className="num"><Amount cell={c.total.previousTotal} /></td><td className="num"><Amount cell={c.total.gap} signed /> <Trend share={c.total.gapShare} /></td></> : null}{bud ? <><td className="num">{pb ? <Amount cell={pb.total} /> : "—"}</td><td className="num">{pb ? pctFmt(pctOf(total, pb.total.cents), 0) : "—"}</td></> : null}</tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <div id="synthese-clients" className="synthesis-part">
+      <dl className="facts ms-tiles finance-kpis revenue-kpis-plain revenue-kpis-lines" data-testid="synthesis-concentration">
+        <Tile testid="synthesis-top10" label={`Concentration des ${rep.customers.length} premiers clients`} value={pctFmt(top10)} nd={top10 === null} compare={<span className="tile-foot">{top10Cents === null ? "n.d." : euros(top10Cents)} du CA HT</span>} />
+        <Tile testid="synthesis-basket-credit" label="CA moyen du top 10 Crédit" value={basket("credit") === null ? "n.d." : euros(basket("credit")!)} nd={basket("credit") === null} />
+        <Tile testid="synthesis-basket-dons" label="CA moyen du top 10 Dons" value={basket("dons") === null ? "n.d." : euros(basket("dons")!)} nd={basket("dons") === null} />
+      </dl>
+      {k && k.rankings ? <div className="synthesis-stack">{(["credit", "dons", "partenariats"] as const).map((id) => { const g = ranking(id); if (!g || !g.rows.length) return null;
+        return <section key={id} className="panel finance-section" data-testid={`synthesis-top-${id}`}>
+          <h2><i className="swatch" style={{ background: CAT_COLOR(id) }} aria-hidden="true" /> Top 10 {g.category === "credit" ? "Crédit" : g.category === "dons" ? "Dons" : "Partenaires"} <span className="synthesis-chip">{pctFmt(pctOf(g.rows.reduce((t, x) => t + x.currentCents, 0), g.currentTotal))} de la catégorie</span></h2>
+          <TopTable g={g} year={k.year} previousYear={k.previousYear} testid={`synthesis-top-table-${id}`} withVolume={id !== "partenariats" && !!rules?.volumeColumn} />
+        </section>; })}</div> : k ? <p className="notice">n.d. — {"reason" in k ? k.reason : ""}</p> : null}
+    </div>
+
+    <div id="synthese-portefeuille" className="synthesis-part">
+      <dl className="facts ms-tiles four finance-kpis revenue-kpis-plain" data-testid="synthesis-portfolio">
+        <Tile testid="synthesis-outstanding" label="Encours (capital restant dû)" value={outLast === null ? "n.d." : euros(outLast)} nd={outLast === null} ndLong
+          compare={<span className="tile-foot">{outMonths.length ? `échéances de ${formatMonth(outMonths[outMonths.length - 1])}` : "aucune colonne de capital restant dû"}</span>} />
+        <Tile testid="synthesis-expected" label="Frais attendus sur 12 mois" value={o ? euros(o.projectedHorizonCents) : "n.d."} nd={!o} ndLong
+          compare={<span className="tile-foot">{o ? `${formatMonth(o.horizon[0])} → ${formatMonth(o.horizon[o.horizon.length - 1])}` : "portefeuille non réglé"}</span>} />
+        <Tile testid="synthesis-remaining" label="Reste à facturer (extinction)" value={o ? euros(o.remainingCents) : "n.d."} nd={!o} ndLong
+          compare={<span className="tile-foot">{o ? `${o.projects.projected} projet(s) · ${o.endingInHorizon} s'éteignent sous 12 mois` : null}</span>} />
+        <Tile testid="synthesis-rates" label="Taux moyens facturés" value={rates && rates.length ? <span className="pilot-rates">{rates.map((l) => <span key={l.label}>{l.label} <b>{rate(l.weightedBps)}</b></span>)}</span> : "n.d."} nd={!rates || !rates.length}
+          compare={<span className="tile-foot">{rates ? rates.map((l) => `${l.points.length} fact. ${l.label}`).join(" · ") : null}</span>} />
+      </dl>
+      <div className="revenue-duo">
+        {o?.outstanding && outMonths.length ? <section className="panel finance-section" data-testid="synthesis-outstanding-section">
+          <h2>Encours crédit <span className="synthesis-chip"><Trend share={outFirst && outLast !== null ? (outLast - outFirst) / outFirst : null} /> depuis {MONTH_ABBR[Number(outMonths[0].slice(5, 7)) - 1]}</span></h2>
+          <LineChart testid="synthesis-outstanding-chart" label="Capital restant dû porté par les factures d'échéance, par mois" categories={outMonths.map((m) => MONTH_ABBR[Number(m.slice(5, 7)) - 1])} categoryTitles={outMonths.map(formatMonth)} unit="eur" height={200}
+            series={[{ key: "outstanding", name: "Capital restant dû", area: true, values: outMonths.map((m) => o.outstanding![m]) }]} />
+        </section> : null}
+        {rates && rates.length ? <section className="panel finance-section" data-testid="synthesis-scatter">
+          <h2>Taux de commission, un point par facture</h2>
+          <RateStrip testid="synthesis-rates-strip" label="Répartition des taux de commission par facture"
+            rows={rates.map((l) => ({ key: l.label, name: l.label, median: l.medianBps, q1: l.q1Bps, q3: l.q3Bps, weighted: l.weightedBps,
+              points: l.points.map((pt) => ({ key: pt.number, value: pt.bps, title: `Facture ${pt.number} · ${formatMonth(pt.month)}`, rows: [{ name: "Taux", value: bps.fmt(pt.bps) }, { name: "Frais HT", value: formatEuros(pt.feesCents) }, { name: "Volume", value: formatEuros(pt.volumeCents) }] })) }))} />
+        </section> : null}
+      </div>
+      <div className="revenue-duo">
+        {rep.geo ? <section className="panel finance-section" data-testid="synthesis-geo">
+          <h2>France et export <span className="synthesis-chip">{pctFmt(geoShare)} à l&apos;export</span></h2>
+          <ShareBar testid="synthesis-geo-share" parts={[{ label: "France", cents: rep.geo.domestic.total.cents }, { label: "Export", cents: rep.geo.export.total.cents }, ...(rep.geo.unknown.count ? [{ label: "Pays inconnu", cents: rep.geo.unknown.total.cents }] : [])]} />
+        </section> : null}
+        {cl && c ? <section className="panel finance-section" data-testid="synthesis-launches">
+          <h2>Dossiers mis en service <span className="synthesis-chip">{cl.currentTotal !== null && cl.previousTotal ? <><Trend share={(cl.currentTotal - cl.previousTotal) / cl.previousTotal} /> ({cl.currentTotal - cl.previousTotal > 0 ? "+" : ""}{cl.currentTotal - cl.previousTotal} dossiers)</> : "n.d."}</span></h2>
+          <dl className="facts ms-tiles finance-kpis revenue-kpis-plain revenue-kpis-lines">
+            <Tile testid="synthesis-launches-total" label={`Total ${c.year}`} value={String(cl.currentTotal ?? "n.d.")} nd={cl.currentTotal === null} compare={<span className="tile-foot">{c.previousYear} : {cl.previousTotal ?? "n.d."}</span>} />
+            {(cl.lines ?? []).map((ln) => <Tile key={ln.label} testid={`synthesis-launches-${ln.label}`} label={ln.label} value={String(ln.currentTotal ?? "n.d.")} nd={ln.currentTotal === null}
+              compare={<span className="tile-foot">{ln.currentTotal !== null && ln.previousTotal ? <Trend share={(ln.currentTotal - ln.previousTotal) / ln.previousTotal} /> : "n.d."} vs {c.previousYear} ({ln.previousTotal ?? "n.d."})</span>} />)}
+          </dl>
+        </section> : null}
+      </div>
+    </div>
   </div>;
 }

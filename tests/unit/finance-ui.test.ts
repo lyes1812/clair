@@ -293,8 +293,9 @@ describe("Studio Finance › Chiffre d'affaires — factures fictives", () => {
     expect(compare).toContain("+32,1 %");
     expect(compare).toContain("n.d.");
     expect(value).toContain('data-testid="revenue-compare-chart"');
-    // Tableau de bord : CA moyen par client 925,00 / 4 = 231,25 ; jauge d'objectif et donut par ligne présents.
-    expect(value).toMatch(/data-testid="revenue-kpi-arpu"[\s\S]*?data-money-cents="23125"/);
+    // Étiquettes : la croissance (+32,1 %) porte une flèche vers le haut verte ; écart au budget présent ; jauge et donut présents.
+    expect(value).toMatch(/data-testid="revenue-kpi-growth"[\s\S]*?class="revenue-trend big"><b class="trend-good">▲ <\/b>\+32,1 %/);
+    expect(value).toContain('data-testid="revenue-kpi-budget"');
     expect(value).toContain('data-testid="revenue-gauge"');
     expect(value).toContain('data-testid="revenue-gauge-foot"');
     expect(value).toContain('data-testid="revenue-lines-donut"');
@@ -306,14 +307,28 @@ describe("Studio Finance › Chiffre d'affaires — factures fictives", () => {
     expect(value).not.toContain('data-testid="revenue-source"');
     // Mises en service : janvier-février 2026 = 2 dossiers (F-001 prêt, F-003 don) contre 2 en 2025 (P-101, P-103).
     expect(value).toContain('data-testid="revenue-launches-chart"');
-    expect(value).toMatch(/data-testid="revenue-kpi-ht"[\s\S]*?2 dossier\(s\) mis en service/);
+    expect(value).toMatch(/data-testid="revenue-launches-total"[\s\S]*?<dd>2<\/dd>/);
+    // Synthèse (direction, lecteur) : mêmes étiquettes et chiffres, courbe N / N-1, objectif et mises en service ; aucun réglage.
+    const synth = html({ view: "revenue", canAdmin: false, canEdit: false, revenue: { ...revenue, tab: "synthese" as const } });
+    expect(synth).toContain('data-testid="revenue-synthesis"');
+    expect(synth).toMatch(/data-testid="revenue-kpi-growth"[\s\S]*?class="revenue-trend big"><b class="trend-good">▲ <\/b>\+32,1 %/);
+    expect(synth).toContain('data-testid="synthesis-seasonality"');
+    expect(synth).toContain('data-testid="synthesis-lines-table"');
+    expect(synth).toContain('data-testid="synthesis-bridge-chart"');
+    // Marges : aucun coût dans les factures, donc n.d. avec la raison, jamais un taux inventé.
+    expect(synth).toMatch(/data-testid="synthesis-margin-global"[\s\S]*?n\.d\.[\s\S]*?coûts par activité non chargés/);
+    expect(synth).toContain('data-testid="synthesis-gauge"');
+    expect(synth).toMatch(/data-testid="synthesis-launches-total"[\s\S]*?<dd>2<\/dd>/);
+    expect(synth).toContain('aria-current="page" data-testid="revenue-tab-synthese"');
+    expect(synth).not.toContain('data-testid="revenue-settings-link"');
+    expect(synth).toContain('data-testid="synthesis-periods"');
     // Charte de l'espace : variables posées sur l'onglet, année en cours / précédente.
     const themed = html({ view: "revenue", revenue: { ...revenue, rules: { ...revenue.rules, value: { ...rules, colors: { series: ["#0000ff"], up: null, down: null, current: "#00aa00", previous: "#ff8800" } } } } });
     expect(themed).toContain('data-testid="revenue-theme-custom"');
     expect(themed).toContain("--year-current:#00aa00");
     expect(themed).toContain("--chart-1:#0000ff");
     // Période au-delà des factures : la vue s'arrête au dernier mois couvert, avec la mention.
-    expect(html({ view: "revenue", revenue: { ...revenue, cutAfter: "2026-02" } })).toContain('data-testid="revenue-cut"');
+    expect(html({ view: "revenue", revenue: { ...revenue, cutAfter: "2026-02" } })).not.toContain('data-testid="revenue-cut"');
     expect(html({ view: "revenue", revenue, revenueSettings: true })).toMatch(/name="alias-0-from"[^>]*data-keep/);
     expect(html({ view: "revenue", revenue, canAdmin: false, revenueSettings: true })).toContain("« Encours de projet » lue comme « somme »");
     // Sans lignes d'activité, le pont est n.d. avec sa raison.
@@ -338,7 +353,7 @@ describe("Studio Finance › Chiffre d'affaires — tableau de bord de pilotage 
     expect(value).toMatch(/data-testid="pilot-ca"[\s\S]*?data-money-cents="92500"/);
     expect(value).toMatch(/data-testid="pilot-released"[\s\S]*?data-money-cents="1200000"/);
     expect(table(value, "pilot-categories-table")).toContain("réconcilié");
-    expect(value).toMatch(/data-testid="pilot-budget"[\s\S]*?Aucun budget choisi/);
+    expect(value).toMatch(/data-testid="pilot-budget"[\s\S]*?Aucun budget : saisis le budget de CA par catégorie/);
     // Sans fichier et sans démo : n.d. avec le lien vers la démo.
     expect(html({ view: "revenue", revenue: base })).toContain('data-testid="pilot-demo-link"');
     // Réglages : catégorie et activité proposées d'après le libellé, tant que rien n'est enregistré.

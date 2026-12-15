@@ -21,14 +21,17 @@ export type SalesSyncSummary = SyncSummary & {
   anomalies: SalesAnomaly[];
   anomalyCount: number;
   collections: CollectionOutcome[];
+  /** Revenus complémentaires (partenariats, frais de transaction…) : s'ajoutent aux factures du back-office sans les
+   *  remplacer et n'étendent pas la période couverte. Absent : fichier de factures du back-office. */
+  complement?: boolean;
 };
 
-export async function importSalesFiles(workspaceId: string, uploads: SalesUpload[], actorUserId: string): Promise<string> {
+export async function importSalesFiles(workspaceId: string, uploads: SalesUpload[], actorUserId: string, options: { complement?: boolean } = {}): Promise<string> {
   const companyId = await currentCompanyId(workspaceId);
-  return withCompanyScope(workspaceId, companyId, () => importForCompany(workspaceId, uploads, actorUserId));
+  return withCompanyScope(workspaceId, companyId, () => importForCompany(workspaceId, uploads, actorUserId, options.complement === true));
 }
 
-async function importForCompany(workspaceId: string, uploads: SalesUpload[], actorUserId: string): Promise<string> {
+async function importForCompany(workspaceId: string, uploads: SalesUpload[], actorUserId: string, complement: boolean): Promise<string> {
   if (uploads.length === 0) throw new SalesError("Aucun fichier.");
   if (uploads.length > SALES_MAX_FILES) throw new SalesError("Un fichier de factures par dépôt.");
   const files: FileOutcome[] = [];
@@ -75,10 +78,11 @@ async function importForCompany(workspaceId: string, uploads: SalesUpload[], act
   // Plusieurs fichiers peuvent être en vigueur ensemble (un par exercice, par exemple 2025 et 2026) : un nouveau fichier ne
   // remplace que les fichiers appliqués dont la période (premier au dernier mois facturé) chevauche la sienne.
   const replaces = stored ? (await withWorkspace(workspaceId, (tx) => tx.select({ id: sourceSync.id, summary: sourceSync.summary }).from(sourceSync).where(and(eq(sourceSync.provider, "sales"), eq(sourceSync.status, "applied")))))
-    .filter((s) => overlaps(s.summary as SalesSyncSummary, firstDate, lastDate)).map((s) => s.id) : [];
+    .filter((s) => sameKind(s.summary as SalesSyncSummary, complement) && overlaps(s.summary as SalesSyncSummary, firstDate, lastDate)).map((s) => s.id) : [];
   const summary: SalesSyncSummary = {
     mode: "additive", files, invoiceCount: records.length, htCents, firstDate, lastDate, profile, anomalies, anomalyCount, replaces, months,
     collections: [{ collection: "sales_invoices", status: "read", count: records.length }],
+    ...(complement ? { complement: true } : {}),
   };
   const syncId = await withWorkspace(workspaceId, async (tx) => {
     const [row] = await tx.insert(sourceSync).values({
@@ -97,6 +101,9 @@ async function importForCompany(workspaceId: string, uploads: SalesUpload[], act
   await recordEvent(workspaceId, actorUserId, "sales.uploaded", { syncId, files: files.length, read: stored ? 1 : 0 });
   return syncId;
 }
+
+/** Un fichier ne remplace que ceux de même nature : factures du back-office entre elles, revenus complémentaires entre eux. */
+export const sameKind = (prior: Pick<SalesSyncSummary, "complement">, complement: boolean) => (prior.complement === true) === complement;
 
 /** Vrai si la période du fichier appliqué (mois de sa première à sa dernière facture) chevauche [first, last]. */
 export function overlaps(prior: Pick<SalesSyncSummary, "firstDate" | "lastDate">, first: string | null, last: string | null): boolean {

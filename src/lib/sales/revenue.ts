@@ -30,6 +30,8 @@ export type SalesRules = {
   /** Tableau de bord de pilotage : catégorie de revenu et activité de chaque ligne, et moment de facturation des collectes.
    *  Absent : non paramétré (tout le CA est « Non ventilé », aucune activité rattachée, déblocages n.d.). */
   pilot?: PilotRules;
+  /** Budget de CA mensuel par catégorie de revenu (tableau de bord), en centimes ; absent : budget du Studio Finance. */
+  budget?: RevenueBudget;
 };
 /** Catégories de revenu du tableau de bord ; une ligne sans catégorie reste « Non ventilé ». */
 export const REVENUE_CATEGORIES = [
@@ -38,6 +40,7 @@ export const REVENUE_CATEGORIES = [
   { id: "gestion", label: "Gestion" },
   { id: "partenariats", label: "Partenariats" },
   { id: "divers", label: "Divers" },
+  { id: "transactions", label: "Transactions" },
 ] as const;
 export type RevenueCategory = typeof REVENUE_CATEGORIES[number]["id"];
 /** Activité sous-jacente (filtre du tableau de bord), distincte de la nature du revenu. */
@@ -58,9 +61,29 @@ export function suggestPilotLine(label: string): PilotLine {
   if (/gestion|debit ?term|echeance/.test(k)) return { label, category: "gestion", activity: "credit" };
   if (/credit|pret|lending/.test(k)) return { label, category: "credit", activity: "credit" };
   if (/sponsor|partenaria|mecenat/.test(k)) return { label, category: "partenariats", activity: null };
+  if (/transaction|contribution/.test(k)) return { label, category: "transactions", activity: null };
   if (/penalit|divers/.test(k)) return { label, category: "divers", activity: null };
   return { label, category: null, activity: null };
 }
+/** Budget de CA : 12 montants mensuels par catégorie budgétée, pour une année. Une catégorie absente n'est pas budgétée. */
+export type RevenueBudget = { year: number; categories: Partial<Record<RevenueCategory, Record<string, number>>> };
+const BUDGET_MAX_CENTS = 1_000_000_000_00;
+/** Douze montants séparés par « ; », une tabulation ou un retour à la ligne (copie d'une ligne Excel) ; virgule ou point décimal,
+ *  espaces de milliers admis. unit = 1000 pour des k€. Renvoie les centimes, ou un message d'erreur. */
+export function parseBudgetRow(raw: string, unit: 1 | 1000): number[] | string {
+  const parts = raw.split(/[;\t\n]+/).map((x) => x.replace(/[\s\u00a0\u202f€]/g, "")).filter(Boolean);
+  if (parts.length !== 12) return `${parts.length} montant(s) lu(s), 12 attendus (un par mois).`;
+  const out: number[] = [];
+  for (const p of parts) {
+    const t = p.includes(",") ? p.replace(/\./g, "").replace(",", ".") : p;
+    if (!/^-?\d+(\.\d+)?$/.test(t)) return `« ${p.slice(0, 20)} » n'est pas un montant.`;
+    const cents = Math.round(Number(t) * unit * 100);
+    if (!Number.isSafeInteger(cents) || Math.abs(cents) > BUDGET_MAX_CENTS) return `« ${p.slice(0, 20)} » est hors limites.`;
+    out.push(cents);
+  }
+  return out;
+}
+
 /** Séries dans l'ordre (#RRGGBB), puis couleurs de hausse et de baisse ; null = couleur de Clair gardée. */
 export type ChartColors = { series: string[]; up: string | null; down: string | null; current?: string | null; previous?: string | null };
 export const MAX_SERIES_COLORS = 6;
@@ -168,7 +191,21 @@ export function parseSalesRules(value: unknown): SalesRules | null {
     }
     pilot = { lines: pl, releasedAtInvoice: pr.releasedAtInvoice };
   }
-  return { version: 1, lines, volumeColumn: col(v.volumeColumn), geoColumn: col(v.geoColumn), domestic, runoff, ...(aliases.length ? { aliases } : {}), ...(colors ? { colors } : {}), ...(pilot ? { pilot } : {}) };
+  // Champ ajouté après coup : absent = budget du Studio Finance ; présent, douze mois en centimes entiers par catégorie budgétée.
+  let budget: RevenueBudget | null = null;
+  if (v.budget !== undefined) {
+    const b = v.budget as Record<string, unknown> | null;
+    if (!b || typeof b !== "object" || typeof b.year !== "number" || !Number.isInteger(b.year) || b.year < 2000 || b.year > 2100 || !b.categories || typeof b.categories !== "object") return null;
+    const cats: RevenueBudget["categories"] = {};
+    for (const [k, m] of Object.entries(b.categories as Record<string, unknown>)) {
+      if (!isCategory(k) || !m || typeof m !== "object") return null;
+      const entries = Object.entries(m as Record<string, unknown>);
+      if (entries.length !== 12 || entries.some(([month, c]) => !month.startsWith(`${b.year}-`) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || typeof c !== "number" || !Number.isSafeInteger(c))) return null;
+      cats[k as RevenueCategory] = Object.fromEntries(entries) as Record<string, number>;
+    }
+    budget = { year: b.year, categories: cats };
+  }
+  return { version: 1, lines, volumeColumn: col(v.volumeColumn), geoColumn: col(v.geoColumn), domestic, runoff, ...(aliases.length ? { aliases } : {}), ...(colors ? { colors } : {}), ...(pilot ? { pilot } : {}), ...(budget ? { budget } : {}) };
 }
 
 // Les intitulés de colonnes et les valeurs se comparent sans tenir compte des majuscules, des accents ni de la ponctuation
@@ -441,7 +478,23 @@ export function salesRulesFromForm(form: FormData, columns: string[]): SalesRule
   }
   const releasedAtInvoice = form.get("releasedAtInvoice") === "on";
   const pilot = pilotLines.some((l) => l.category || l.activity) || releasedAtInvoice ? { lines: pilotLines, releasedAtInvoice } : null;
-  return { version: 1, lines, volumeColumn, geoColumn, domestic: geoColumn ? domestic : [], runoff, ...(aliases.length ? { aliases } : {}), ...(colors ? { colors } : {}), ...(pilot ? { pilot } : {}) };
+  // Budget de CA par catégorie : une ligne collée par catégorie (12 mois), en euros ou en k€.
+  let budget: RevenueBudget | null = null;
+  const unit = str("budgetUnit") === "k" ? 1000 : 1;
+  const cats: RevenueBudget["categories"] = {};
+  for (const c of REVENUE_CATEGORIES) {
+    const raw = str(`budget-${c.id}`);
+    if (!raw) continue;
+    const r = parseBudgetRow(raw, unit);
+    if (typeof r === "string") throw new SalesRulesError(`Budget ${c.label} : ${r}`);
+    cats[c.id] = Object.fromEntries(r.map((cents, i) => [`${str("budgetYear")}-${String(i + 1).padStart(2, "0")}`, cents]));
+  }
+  if (Object.keys(cats).length) {
+    const year = Number(str("budgetYear"));
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new SalesRulesError("Budget : année invalide.");
+    budget = { year, categories: cats };
+  }
+  return { version: 1, lines, volumeColumn, geoColumn, domestic: geoColumn ? domestic : [], runoff, ...(aliases.length ? { aliases } : {}), ...(colors ? { colors } : {}), ...(pilot ? { pilot } : {}), ...(budget ? { budget } : {}) };
 }
 
 // ——— Comparaison avec l'exercice précédent (N / N-1) ———
@@ -479,6 +532,7 @@ export type CompareRow = {
   /** Exercice N-1 complet (douze mois), pour mémoire. */
   previousFullYear: FinanceCell;
 };
+export type LaunchLine = { label: string; current: Record<string, number | null>; previous: Record<string, number | null>; currentTotal: number | null; previousTotal: number | null; volume: CompareRow | null };
 export type RevenueComparison = {
   year: number;
   previousYear: number;
@@ -489,7 +543,9 @@ export type RevenueComparison = {
   /** Clients distincts facturés sur les mêmes mois ; null si un mois de la période n'est couvert par aucun fichier. */
   customers: { current: number | null; previous: number | null };
   /** Dossiers mis en service par mois, N et N-1 (null : mois non couvert) ; null si aucune ligne n'est comptée dans le volume. */
-  launches: { current: Record<string, number | null>; previous: Record<string, number | null>; currentTotal: number | null; previousTotal: number | null } | null;
+  launches: { current: Record<string, number | null>; previous: Record<string, number | null>; currentTotal: number | null; previousTotal: number | null;
+    /** Par ligne comptée dans le volume (ex. crédit, dons) : dossiers N et N-1 par mois, et volume collecté (null : volume non suivi). */
+    lines?: LaunchLine[] } | null;
   /** Mois de la période sans fichier en vigueur, N puis N-1. */
   uncovered: { current: string[]; previous: string[]; previousFullYear: string[] };
 };
@@ -501,22 +557,22 @@ const sumCells = (cells: FinanceCell[]): FinanceCell => {
   return value(cells.reduce((t, c) => t + c.cents!, 0));
 };
 
-export function compareRevenue(invoices: SalesInvoice[], rules: SalesRules | null, months: string[], covered: Set<string>): RevenueComparison | null {
+export function compareRevenue(invoices: SalesInvoice[], rules: SalesRules | null, months: string[], covered: Set<string>, offset = -1): RevenueComparison | null {
   if (!months.length) return null;
   const year = Number(months[0].slice(0, 4));
-  const previousMonths = months.map((m) => shiftYear(m, -1));
-  const fullPrevious = Array.from({ length: 12 }, (_, i) => `${year - 1}-${String(i + 1).padStart(2, "0")}`);
+  const previousMonths = months.map((m) => shiftYear(m, offset));
+  const fullPrevious = Array.from({ length: 12 }, (_, i) => `${year + offset}-${String(i + 1).padStart(2, "0")}`);
   const cur = buildRevenue(invoices, rules, months);
   const prev = buildRevenue(invoices, rules, [...new Set([...previousMonths, ...fullPrevious])]);
   const outside = (m: string) => nd(`Aucun fichier de factures en vigueur ne couvre ${m.slice(5, 7)}/${m.slice(0, 4)}.`);
   const row = (key: string, label: string, c: RevenueRow | undefined, p: RevenueRow | undefined, absent: string): CompareRow => {
     const cell = (r: RevenueRow | undefined, m: string) => (!covered.has(m) ? outside(m) : r ? r.months[m] : nd(absent));
     const current = Object.fromEntries(months.map((m) => [m, cell(c, m)]));
-    const previous = Object.fromEntries(months.map((m) => [m, cell(p, shiftYear(m, -1))]));
+    const previous = Object.fromEntries(months.map((m) => [m, cell(p, shiftYear(m, offset))]));
     const currentTotal = sumCells(months.map((m) => current[m]));
     const previousTotal = sumCells(months.map((m) => previous[m]));
     const gap = currentTotal.cents === null || previousTotal.cents === null
-      ? nd(currentTotal.cents === null ? `${year} : ${currentTotal.reason}` : `${year - 1} : ${previousTotal.reason}`)
+      ? nd(currentTotal.cents === null ? `${year} : ${currentTotal.reason}` : `${year + offset} : ${previousTotal.reason}`)
       : value(currentTotal.cents - previousTotal.cents);
     const gapShare = gap.cents !== null && previousTotal.cents !== null && previousTotal.cents > 0 ? gap.cents / previousTotal.cents : null;
     return { key, label, current, previous, currentTotal, previousTotal, gap, gapShare, previousFullYear: sumCells(fullPrevious.map((m) => cell(p, m))) };
@@ -528,7 +584,7 @@ export function compareRevenue(invoices: SalesInvoice[], rules: SalesRules | nul
   }
   const volume = cur.volume && prev.volume ? row("volume", "Volume d'affaires", cur.volume.total, prev.volume.total, "Volume non suivi") : null;
   return {
-    year, previousYear: year - 1, months,
+    year, previousYear: year + offset, months,
     total: row("ht", "Chiffre d'affaires HT", cur.ht, prev.ht, "Aucune facture"),
     lines, volume,
     customers: {
@@ -537,9 +593,17 @@ export function compareRevenue(invoices: SalesInvoice[], rules: SalesRules | nul
     },
     launches: cur.launches && prev.launches ? (() => {
       const current = Object.fromEntries(months.map((m) => [m, covered.has(m) ? cur.launches!.byMonth[m] : null]));
-      const previous = Object.fromEntries(months.map((m) => { const pm = shiftYear(m, -1); return [m, covered.has(pm) ? prev.launches!.byMonth[pm] : null]; }));
+      const previous = Object.fromEntries(months.map((m) => { const pm = shiftYear(m, offset); return [m, covered.has(pm) ? prev.launches!.byMonth[pm] : null]; }));
       const total = (r: Record<string, number | null>) => (Object.values(r).some((v) => v === null) ? null : Object.values(r).reduce<number>((t, v) => t + v!, 0));
-      return { current, previous, currentTotal: total(current), previousTotal: total(previous) };
+      const count = (_rep: RevenueReport, label: string, m: string) => invoices.filter((inv) => inv.date.startsWith(m) && classify(inv, rules!) === label).length;
+      const lines: LaunchLine[] = cur.launches!.lines.map((l) => {
+        const lc = Object.fromEntries(months.map((m) => [m, covered.has(m) ? count(cur, l.label, m) : null]));
+        const lp = Object.fromEntries(months.map((m) => { const pm = shiftYear(m, offset); return [m, covered.has(pm) ? count(prev, l.label, pm) : null]; }));
+        const vc = cur.volume?.rows.find((r) => r.label === l.label);
+        const vp = prev.volume?.rows.find((r) => r.label === l.label);
+        return { label: l.label, current: lc, previous: lp, currentTotal: total(lc), previousTotal: total(lp), volume: cur.volume && prev.volume ? row(`volume-${l.label}`, l.label, vc, vp, "Volume non suivi") : null };
+      });
+      return { current, previous, currentTotal: total(current), previousTotal: total(previous), lines };
     })() : null,
     uncovered: { current: months.filter((m) => !covered.has(m)), previous: previousMonths.filter((m) => !covered.has(m)), previousFullYear: fullPrevious.filter((m) => !covered.has(m)) },
   };
