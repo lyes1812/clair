@@ -346,5 +346,11 @@ describe("Studio Finance › Chiffre d'affaires — tableau de bord de pilotage 
     expect(settings).toContain('data-testid="sales-pilot-suggested"');
     expect(settings).toMatch(/name="line-3-category"[\s\S]*?value="divers" selected=""/);
     expect(settings).toContain('name="releasedAtInvoice"');
+    // Charte de l'espace : les séries colorent les catégories dans l'ordre Dons, Crédit, Gestion, Partenariats, Divers.
+    const colors = { series: ["#00b077", "#638dff", "#003f2c", "#b3e7d6", "#ff6c4a"], up: null, down: null, current: "#00b077", previous: "#ff9f1c" };
+    const themed = html({ view: "revenue", revenue: { ...base, pilot, rules: { value: { ...SALES_RULES, colors }, updatedAt: "2026-01-01T00:00:00.000Z" } } });
+    expect(themed).toMatch(/data-testid="pilot-board"[^>]*|style="[^"]*--cat-dons:#00b077[^"]*--cat-divers:#ff6c4a/);
+    expect(themed).toContain("--cat-gestion:#003f2c");
+    expect(themed).toContain("--year-previous:#ff9f1c");
   });
 });
