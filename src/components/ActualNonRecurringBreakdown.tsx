@@ -6,6 +6,13 @@ type Props = { live: LiveNonRecurring; rc: RcPayslipPeriod };
 
 const safeAmount = (value: number | null): value is number => value !== null && Number.isSafeInteger(value) && value >= 0;
 
+/** Le montant disponible est toujours accompagné de sa nature, sans remplacer le total métier. */
+export function nonRecurringTileReading(live: LiveNonRecurring, rc: RcPayslipPeriod) {
+  if (live.count > 0 && safeAmount(live.nonRecurring)) return { amount: live.nonRecurring, lead: "Total chargé identifié · détail", empty: "" };
+  if (safeAmount(rc.amountCents)) return { amount: rc.amountCents, lead: "Indemnités RC · hors charges", empty: "" };
+  return { amount: null, lead: "RC et tuilages · détail", empty: live.count === 0 && rc.status === "none" ? "Aucun identifié" : "À compléter" };
+}
+
 /** Lire les entrées déjà rapprochées : ne jamais réadditionner déclarations et bulletins. */
 function categoryAmount(entries: readonly LiveNonRecurringEntry[]): number | null {
   if (!entries.length || entries.some((entry) => entry.reason !== null || !safeAmount(entry.amount))) return null;

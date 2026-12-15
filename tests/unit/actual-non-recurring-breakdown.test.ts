@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ActualNonRecurringBreakdown } from "@/components/ActualNonRecurringBreakdown";
+import { ActualNonRecurringBreakdown, nonRecurringTileReading } from "@/components/ActualNonRecurringBreakdown";
 import type { LiveNonRecurring, LiveNonRecurringEntry } from "@/lib/payroll/live-non-recurring";
 import type { RcPayslipPeriod } from "@/lib/payroll/rc-payslips";
 
@@ -20,6 +20,16 @@ const render = (live: LiveNonRecurring, rc = period()) => renderToStaticMarkup(c
 const category = (html: string, kind: "rc" | "tuilage") => html.match(new RegExp(`<div data-testid="ms-non-recurring-${kind}">([\\s\\S]*?)<\\/div>`))?.[1] ?? "";
 
 describe("détail RC et tuilages de la vignette — données fictives", () => {
+  it("met en avant le nominal connu avec sa nature, sans le présenter comme un total chargé", () => {
+    const live = model([entry("rupture-conventionnelle", null)]);
+    const rc = period({ status: "value", amountCents: 100_000 });
+    expect(nonRecurringTileReading(live, rc)).toEqual({ amount: 100_000, lead: "Indemnités RC · hors charges", empty: "" });
+    expect(live.nonRecurring).toBeNull();
+    expect(nonRecurringTileReading(model(live.entries, { nonRecurring: 130_000 }), rc)).toMatchObject({ amount: 130_000, lead: "Total chargé identifié · détail" });
+    expect(nonRecurringTileReading(model(live.entries, { nonRecurring: 0 }), rc).amount).toBe(0);
+    expect(nonRecurringTileReading(model([]), period())).toMatchObject({ amount: null, empty: "À compléter" });
+    expect(nonRecurringTileReading(model([]), period({ status: "none" }))).toMatchObject({ amount: null, empty: "Aucun identifié" });
+  });
   it("lit les entrées fusionnées une fois, sans réadditionner déclaration et bulletin RC", () => {
     const live = model([entry("rupture-conventionnelle", 130_000), entry("tuilage", 20_000)], {
       nonRecurring: 150_000, adjusted: 850_000,
