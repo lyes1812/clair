@@ -240,7 +240,7 @@ describe("Studio Finance › Chiffre d'affaires — factures fictives", () => {
     expect(value).toContain('data-testid="revenue-geo-share"');
     expect(value).toContain('data-testid="revenue-volume-share"');
     expect(value).toContain('data-testid="revenue-customers-bars"');
-    expect(value).toContain('data-testid="revenue-kpi-rate"');
+    expect(value).toContain('data-testid="revenue-kpi-growth"');
     expect(value).toContain('class="revenue-detail"');
     // Listes de colonnes marquées pour garder la valeur enregistrée après l'envoi (React remet les formulaires à zéro).
     expect(value).toMatch(/name="volumeColumn"[^>]*data-keep/);
@@ -287,6 +287,11 @@ describe("Studio Finance › Chiffre d'affaires — factures fictives", () => {
     expect(compare).toContain("+32,1 %");
     expect(compare).toContain("n.d.");
     expect(value).toContain('data-testid="revenue-compare-chart"');
+    // Tableau de bord : CA moyen par client 925,00 / 4 = 231,25 ; jauge d'objectif et donut par ligne présents.
+    expect(value).toMatch(/data-testid="revenue-kpi-arpu"[\s\S]*?data-money-cents="23125"/);
+    expect(value).toContain('data-testid="revenue-gauge"');
+    expect(value).toContain('data-testid="revenue-gauge-foot"');
+    expect(value).toContain('data-testid="revenue-lines-donut"');
     // Pont 700,00 → 925,00 : la somme des écarts par ligne (+200 +80 +5 +40 −100) vaut l'écart total ; cumul N et N-1.
     expect(value).toContain('data-testid="revenue-compare-bridge"');
     expect(value).toContain('data-testid="revenue-compare-cumul"');

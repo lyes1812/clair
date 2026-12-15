@@ -18,7 +18,8 @@ export type WaterfallProps = {
   note?: string;
   // « cost » : les contributions sont des montants de coût : une hausse est une tendance négative (rouge), une baisse une tendance
   // positive (verte). « neutral » (défaut, effectifs et ETP) : hausse bleue, baisse grise, aucun jugement.
-  trend?: "cost" | "neutral";
+  // « gain » : montants de revenu : une hausse est verte, une baisse corail.
+  trend?: "cost" | "neutral" | "gain";
 };
 
 // Cascade (pont) : départ, contributions signées, arrivée. Hausse pleine bleue, baisse en aplat gris, totaux en noir ; chaque
@@ -28,6 +29,10 @@ export type WaterfallProps = {
 export function WaterfallChart(p: WaterfallProps) {
   const moneyUnit = useMoneyUnit();
   const cost = p.trend === "cost";
+  const gain = p.trend === "gain";
+  const upColor = cost ? "var(--bad)" : gain ? "var(--good)" : "var(--chart-1)";
+  const downColor = cost ? "var(--good)" : gain ? "var(--bad)" : "var(--chart-5)";
+  const flatDown = cost || gain;
   const [ref, width] = useWidth();
   const [tip, setTip] = useState<Tip | null>(null);
   useEffect(() => { setTip(null); }, [moneyUnit]);
@@ -73,7 +78,7 @@ export function WaterfallChart(p: WaterfallProps) {
   const tipOf = (i: number): Tip => ({ x: left + i * band + band / 2, y: topM, title: bars[i].label, rows: [{ name: bars[i].kind === "total" ? "Valeur" : "Contribution", value: bars[i].text, strong: true }] });
   const note = [p.note, truncated ? `Axe tronqué : il commence à ${axisFmt(Math.round(t.min))}.` : null].filter(Boolean).join(" ");
   return (
-    <Frame testid={p.testid} title={p.title ? chartUnitText(p.title, p.unit, moneyUnit) : undefined} note={note || undefined} legend={<ul className="chart-legend" aria-label="Légende"><li><span className="legend-btn static"><i className="swatch" style={{ background: "var(--chart-ink)" }} />Total</span></li><li><span className="legend-btn static"><i className="swatch" style={{ background: cost ? "var(--bad)" : "var(--chart-1)" }} />{cost ? "Hausse de coût" : "Hausse"}</span></li><li><span className="legend-btn static"><i className="swatch" style={cost ? { background: "var(--good)" } : { background: "var(--chart-5)", border: "1px solid var(--chart-ink)" }} />{cost ? "Baisse de coût" : "Baisse"}</span></li></ul>}>
+    <Frame testid={p.testid} title={p.title ? chartUnitText(p.title, p.unit, moneyUnit) : undefined} note={note || undefined} legend={<ul className="chart-legend" aria-label="Légende"><li><span className="legend-btn static"><i className="swatch" style={{ background: "var(--chart-ink)" }} />Total</span></li><li><span className="legend-btn static"><i className="swatch" style={{ background: upColor }} />{cost ? "Hausse de coût" : "Hausse"}</span></li><li><span className="legend-btn static"><i className="swatch" style={flatDown ? { background: downColor } : { background: downColor, border: "1px solid var(--chart-ink)" }} />{cost ? "Baisse de coût" : "Baisse"}</span></li></ul>}>
       <div ref={ref} className="chart-plot" onMouseLeave={() => { setTip(null); setOn(null); }}>
         <svg width={width} height={H} viewBox={`0 0 ${width} ${H}`} role="group" aria-label={chartUnitText(p.label, p.unit, moneyUnit)}>
           <g transform={`translate(${left},${topM})`}>
@@ -96,7 +101,7 @@ export function WaterfallChart(p: WaterfallProps) {
               const labelFits = valueLabel.length * 6.2 + 8 <= band;
               return (
                 <g key={`${b.label}-${i}`} opacity={on !== null && on !== i ? 0.55 : 1}>
-                  <rect x={x} y={a} width={barW} height={h} fill={b.kind === "total" ? "var(--chart-ink)" : b.kind === "up" ? (cost ? "var(--bad)" : "var(--chart-1)") : cost ? "var(--good)" : "var(--chart-5)"} stroke={b.kind === "down" && !cost ? "var(--chart-ink)" : "none"} rx={Math.min(5, barW / 2, h / 2)} className="chart-bar" />
+                  <rect x={x} y={a} width={barW} height={h} fill={b.kind === "total" ? "var(--chart-ink)" : b.kind === "up" ? upColor : downColor} stroke={b.kind === "down" && !flatDown ? "var(--chart-ink)" : "none"} rx={Math.min(5, barW / 2, h / 2)} className="chart-bar" />
                   {labelFits && <text x={x + barW / 2} y={a - 5} textAnchor="middle" className="val">{valueLabel}</text>}
                   <text className="tick cat" textAnchor={narrow ? "end" : "middle"} transform={narrow ? `translate(${x + barW / 2 + 4},${plotH + 14}) rotate(-40)` : `translate(${x + barW / 2},${plotH + 16})`}>{short(b.label)}</text>
                   <rect x={i * band} y={-topM} width={band} height={plotH + topM + bottomM - 4} fill="transparent" tabIndex={rov.tab(i)} onKeyDown={rov.onKeyDown} className="hit" aria-label={`${b.label} : ${b.text}`}
