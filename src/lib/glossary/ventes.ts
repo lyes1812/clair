@@ -12,6 +12,12 @@ export const VENTES_TERMS = {
   comparaison: "ca-comparaison-n-1",
   caParClient: "ca-moyen-par-client",
   miseEnService: "ca-mise-en-service",
+  ecartBudget: "ca-ecart-budget",
+  debloque: "ca-financement-debloque",
+  tauxEffectif: "ca-taux-commission-effectif",
+  commissionsPotentielles: "ca-commissions-potentielles",
+  previsionIdentifiee: "ca-prevision-dossiers-identifies",
+  categorieRevenu: "ca-categorie-revenu",
 } as const;
 
 const FAMILY = "Chiffre d'affaires" as const;
@@ -108,5 +114,58 @@ export const GLOSSARY_VENTES: GlossaryEntry[] = [
       "Extinction : frais que le portefeuille actuel facturera si aucun nouveau projet n'entre. Pour chaque projet, l'échéance « rang / total » de sa dernière facture donne les échéances restantes ; le rythme (mensuel, trimestriel…) est l'écart observé entre ses deux dernières échéances. Le montant retenu est le dernier frais facturé, sans indexation.",
       "Ne sont pas projetés, et sont comptés à part : les projets terminés, ceux dont une échéance attendue n'a pas été facturée (retard, arrêt ou remboursement anticipé), ceux dont le rythme ne peut pas être lu (une seule échéance dans le fichier) et ceux dont l'échéance est illisible.",
     ].join("\n\n"),
+  },
+  {
+    id: VENTES_TERMS.ecartBudget,
+    term: "Écart au budget de CA",
+    family: FAMILY,
+    formula: "Écart = CA facturé HT − budget de CA, sur les mêmes mois ; écart % = CA ÷ budget − 1",
+    definition: "Budget : ligne Chiffre d'affaires du budget de comparaison choisi dans les filtres, mois par mois. Sans budget choisi, l'écart est n.d. : aucun budget n'est supposé. Le budget n'étant pas ventilé par activité, l'écart n'est calculé que sur toutes les activités.",
+    see: [VENTES_TERMS.caFacture],
+  },
+  {
+    id: VENTES_TERMS.debloque,
+    term: "Financement débloqué",
+    family: FAMILY,
+    formula: "Débloqué = somme des volumes des factures de collecte ; net versé au porteur = volume − frais TTC de la même facture",
+    definition: [
+      "Calculé seulement si les réglages indiquent que les factures des lignes comptées dans le volume (frais de services, dons) sont émises au déblocage des fonds : la date de facture est alors la date de déblocage. Sinon, n.d.",
+      "Un transfert de fonds n'est pas du chiffre d'affaires : seul le montant HT des frais l'est. La répartition entre FCT1, FCT2 et les autres investisseurs demande l'export des financeurs ; tant qu'il manque, elle est n.d.",
+    ].join("\n\n"),
+    see: [VENTES_TERMS.volume, VENTES_TERMS.tauxEffectif],
+  },
+  {
+    id: VENTES_TERMS.tauxEffectif,
+    term: "Taux de commission effectif",
+    family: FAMILY,
+    formula: "Taux effectif d'une activité = somme des frais HT ÷ somme des volumes des mêmes factures",
+    definition: "Pondéré par les volumes, ce n'est pas une moyenne des taux par projet. Une facture dont le volume est vide, illisible, nul ou négatif est exclue du numérateur comme du dénominateur, et comptée. Volume nul sur la période : « Non calculable ». L'activité (dons, crédit) de chaque ligne se règle dans les réglages du chiffre d'affaires.",
+    see: [VENTES_TERMS.tauxCommission],
+  },
+  {
+    id: VENTES_TERMS.commissionsPotentielles,
+    term: "Commissions potentielles en attente de conditions",
+    family: FAMILY,
+    formula: "Somme, sur les dossiers dont les conditions suspensives restent à lever, des commissions prévues par leurs conditions tarifaires, hors revenus déjà facturés",
+    definition: "Un potentiel, pas un revenu acquis. Demande l'export des dossiers (statut des conditions, conditions tarifaires) : tant qu'il n'est pas chargé, la carte est n.d.",
+  },
+  {
+    id: VENTES_TERMS.previsionIdentifiee,
+    term: "Prévision sur dossiers identifiés",
+    family: FAMILY,
+    formula: "Prévision d'un mois = frais de gestion attendus des projets en remboursement (dernier frais facturé × échéances restantes, au rythme observé)",
+    definition: [
+      "Aucun projet futur, aucune date et aucune probabilité ne sont inventés. Aujourd'hui, seuls les frais de gestion déjà échéancés sont projetés ; les collectes en attente de déblocage le seront avec l'export des dossiers.",
+      "Potentiel non daté : frais restant à facturer des projets dont le rythme d'échéance n'est pas lisible (une seule échéance dans les fichiers).",
+    ].join("\n\n"),
+    see: [VENTES_TERMS.extinction],
+  },
+  {
+    id: VENTES_TERMS.categorieRevenu,
+    term: "Catégorie de revenu",
+    family: FAMILY,
+    formula: "CA d'une catégorie = CA HT des lignes d'activité rattachées à cette catégorie ; la somme des catégories est égale au CA total",
+    definition: "Dons, Crédit, Gestion, Partenariats, Divers : chaque ligne d'activité est rattachée à une catégorie dans les réglages. Une ligne non rattachée, ou une facture qu'aucune ligne ne classe, reste « Non ventilé » : rien n'est réparti par défaut. La catégorie (nature du revenu) est distincte de l'activité (dons, crédit) qui sert de filtre.",
+    see: [VENTES_TERMS.ligneActivite],
   },
 ];

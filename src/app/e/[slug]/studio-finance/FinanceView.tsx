@@ -13,6 +13,7 @@ import { ActionForm } from "../studio-rh/hypotheses/ActionForm";
 import { Field } from "../studio-rh/hypotheses/shared";
 import { FinancePlanGrid } from "./FinancePlanGrid";
 import { RevenueSettings, RevenueView } from "./RevenueView";
+import { PilotBoard } from "./PilotBoard";
 import { ReadDetails, Tile } from "../studio-rh/masse-salariale/components";
 
 const QUESTIONS = {
@@ -71,7 +72,14 @@ function Filters({ p }: { p: FinanceViewProps }) {
     <Field id="finance-year" label="Année"><select id="finance-year" name="annee" className="select" defaultValue={p.year}>{years.map((year) => <option key={year}>{year}</option>)}</select></Field>
     <Field id="finance-from" label="Premier mois"><select id="finance-from" name="debut" className="select" defaultValue={p.from}>{wholeYear(p.year).map((month) => <option key={month} value={month}>{formatMonth(month).split(" ")[0]}</option>)}</select></Field>
     <Field id="finance-to" label="Dernier mois"><select id="finance-to" name="fin" className="select" defaultValue={p.to}>{wholeYear(p.year).map((month) => <option key={month} value={month}>{formatMonth(month).split(" ")[0]}</option>)}</select></Field>
-    <Field id="finance-selected-plan" label="Plan affiché"><SearchableSelect id="finance-selected-plan" name="plan" className="select" defaultValue={p.selectedPlan?.id ?? ""} searchLabel="Plans financiers" options={[{ value: "", label: "Aucun plan sélectionné" }, ...p.plans.filter((plan) => plan.year === p.year).map((plan) => ({ value: plan.id, label: labelOfPlan(plan) }))]} /></Field>
+    {p.view === "revenue" && !p.revenueSettings ? <>
+      {p.revenue?.tab === "analyses" ? <input type="hidden" name="ca" value="analyses" /> : null}
+      {p.revenue?.demo ? <input type="hidden" name="demo" value="1" /> : null}
+      <Field id="finance-activity" label="Activité"><select id="finance-activity" name="activite" className="select" defaultValue={p.revenue?.activity ?? "all"} data-testid="finance-activity"><option value="all">Toutes</option><option value="dons">Dons</option><option value="credit">Crédit</option></select></Field>
+      <Field id="finance-origin" label="Origine du crédit"><select id="finance-origin" className="select" disabled title="n.d. — répartition FCT1 / FCT2 / autres investisseurs non chargée" data-testid="finance-origin"><option>Ensemble (FCT n.d.)</option></select></Field>
+      <Field id="finance-status" label="Statut du dossier"><select id="finance-status" className="select" disabled title="n.d. — export des dossiers non chargé" data-testid="finance-status"><option>Tous (statuts n.d.)</option></select></Field>
+    </> : null}
+    {p.view === "revenue" ? null : <Field id="finance-selected-plan" label="Plan affiché"><SearchableSelect id="finance-selected-plan" name="plan" className="select" defaultValue={p.selectedPlan?.id ?? ""} searchLabel="Plans financiers" options={[{ value: "", label: "Aucun plan sélectionné" }, ...p.plans.filter((plan) => plan.year === p.year).map((plan) => ({ value: plan.id, label: labelOfPlan(plan) }))]} /></Field>}
     <Field id="finance-selected-budget" label="Budget de comparaison"><SearchableSelect id="finance-selected-budget" name="budget" className="select" defaultValue={p.selectedBudget?.id ?? ""} searchLabel="Budgets financiers" options={[{ value: "", label: "Aucun budget sélectionné" }, ...p.plans.filter((plan) => plan.year === p.year && plan.kind === "budget").map((plan) => ({ value: plan.id, label: plan.name }))]} /></Field>
     <button className="btn primary" type="submit">Appliquer</button>
   </form>;
@@ -163,6 +171,19 @@ function SalesSourceBadge({ p }: { p: FinanceViewProps }) {
     {" "}<a href={`/e/${p.slug}/donnees/sales`}>Données</a></p>;
 }
 
+/** Onglet Chiffre d'affaires : tableau de bord de pilotage, puis analyses détaillées (taux par facture, mises en service…). */
+function RevenueTabs({ p }: { p: FinanceViewProps }) {
+  const tab = p.revenue?.tab ?? "pilotage";
+  const extra = { activite: p.revenue?.activity && p.revenue.activity !== "all" ? p.revenue.activity : null, demo: p.revenue?.demo ? "1" : null };
+  return <>
+    <nav className="tabs revenue-subtabs" aria-label="Chiffre d'affaires" data-testid="revenue-subtabs">
+      <a href={href(p, { ...extra, ca: null })} aria-current={tab === "pilotage" ? "page" : undefined}>Tableau de bord</a>
+      <a href={href(p, { ...extra, ca: "analyses", demo: null })} aria-current={tab === "analyses" ? "page" : undefined}>Analyses</a>
+    </nav>
+    {tab === "analyses" ? <RevenueView p={p} /> : <PilotBoard p={p} />}
+  </>;
+}
+
 export function FinanceView(p: FinanceViewProps) {
   return <div className="finance-view" data-testid="studio-finance">
     <header className="finance-header"><div><span className="label">Studio Finance</span><h1>{FINANCE_VIEWS.find((view) => view.id === p.view)?.label}</h1><p className="desc">{QUESTIONS[p.view]}</p></div><ExportMenu testid="finance-export" options={[{ label: "Excel — données et plans", href: href(p, { format: "xlsx" }, "/export") }, { label: "CSV — données et plans", href: href(p, { format: "csv" }, "/export") }]} /></header>
@@ -173,7 +194,7 @@ export function FinanceView(p: FinanceViewProps) {
     </div>
     <Filters p={p} />
     <p className="finance-coverage desc">Période : {p.months.length ? `${formatMonth(p.months[0])} → ${formatMonth(p.months[p.months.length - 1])}` : "n.d."}</p>
-    {p.view === "overview" ? <Overview p={p} /> : p.view === "revenue" ? (p.revenueSettings ? <RevenueSettings p={p} /> : <RevenueView p={p} />) : p.view === "pnl" ? <Pnl p={p} /> : p.view === "mapping" ? <Mapping p={p} /> : p.view === "plans" ? <Plans p={p} /> : <Variance p={p} />}
+    {p.view === "overview" ? <Overview p={p} /> : p.view === "revenue" ? (p.revenueSettings ? <RevenueSettings p={p} /> : <RevenueTabs p={p} />) : p.view === "pnl" ? <Pnl p={p} /> : p.view === "mapping" ? <Mapping p={p} /> : p.view === "plans" ? <Plans p={p} /> : <Variance p={p} />}
   </div>;
 }
 

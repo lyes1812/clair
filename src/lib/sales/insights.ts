@@ -94,6 +94,8 @@ export type Runoff = {
   endingInHorizon: number;
   /** Projets : projetés ; terminés (dernière échéance facturée) ; en retard (échéance attendue non facturée) ; rythme inconnu (une seule échéance lue ou écart irrégulier) ; échéance illisible. */
   projects: { total: number; projected: number; finished: number; stale: number; unknownCadence: number; unreadable: number };
+  /** Frais restant à facturer des projets au rythme illisible : connus (dernier frais × échéances restantes) mais non datés. */
+  undatedCents: number;
 };
 
 const SCHEDULE = /^\s*(\d+)\s*\/\s*(\d+)\s*$/;
@@ -141,7 +143,7 @@ export function portfolioRunoff(invoices: SalesInvoice[], rules: SalesRules | nu
     byProject.set(project, list);
   }
   for (const p of unreadableProjects) if (!byProject.has(p)) unreadable++;
-  let projectedCount = 0, finished = 0, stale = 0, unknownCadence = 0, remainingCents = 0;
+  let projectedCount = 0, finished = 0, stale = 0, unknownCadence = 0, remainingCents = 0, undatedCents = 0;
   let lastDue: number | null = null;
   let endingInHorizon = 0;
   const horizonEnd = last + horizonMonths;
@@ -160,7 +162,7 @@ export function portfolioRunoff(invoices: SalesInvoice[], rules: SalesRules | nu
       const steps = end.rank - prev.rank;
       if (gap > 0 && gap % steps === 0) { cadence = gap / steps; break; }
     }
-    if (!cadence) { unknownCadence++; continue; }
+    if (!cadence) { unknownCadence++; undatedCents += left * end.inv.htCents; continue; }
     // Échéance attendue avant la fin de la période et non facturée : retard, arrêt ou remboursement anticipé, non projeté.
     if (endMonth + cadence <= last) { stale++; continue; }
     projectedCount++;
@@ -185,5 +187,6 @@ export function portfolioRunoff(invoices: SalesInvoice[], rules: SalesRules | nu
     lastMonth: lastDue === null ? null : monthKey(lastDue),
     endingInHorizon,
     projects: { total: byProject.size + unreadable, projected: projectedCount, finished, stale, unknownCadence, unreadable },
+    undatedCents,
   };
 }

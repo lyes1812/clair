@@ -16,6 +16,8 @@ export type LineChartProps = {
   zero?: boolean; // forcer l'axe à partir de zéro (par défaut : axe ajusté aux valeurs, ce qui est dit sous le graphique)
   height?: number;
   note?: string;
+  /** Lignes ajoutées à l'infobulle de chaque colonne (ex. écarts calculés), après les séries ; une liste par catégorie. */
+  extraTip?: { name: string; value: string; nd?: boolean }[][];
 };
 
 // Courbes multi-séries (réel, scénarios, budget). Une valeur n.d. interrompt la ligne : jamais de point à zéro, jamais de
@@ -58,10 +60,10 @@ export function LineChart(p: LineChartProps) {
     x: left + X(c),
     y: top,
     title: catTitle(c),
-    rows: p.series.map((s, i) => {
+    rows: [...p.series.map((s, i): Tip["rows"][number] => {
       const v = s.values[c];
       return v === null || v === undefined ? { color: colorOf(i, s.color), name: s.name, value: `n.d.${s.reasons?.[c] ? ` — ${s.reasons[c]}` : ""}`, nd: true } : { color: colorOf(i, s.color), name: s.name, value: u.fmt(v) };
-    }),
+    }), ...(p.extraTip?.[c] ?? [])],
   });
   // Segments continus : une valeur absente coupe la ligne.
   const segments = (vals: (number | null)[]) => {

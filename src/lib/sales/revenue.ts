@@ -27,7 +27,40 @@ export type SalesRules = {
   aliases?: ColumnAlias[];
   /** Couleurs des graphiques de l'onglet Chiffre d'affaires (charte de l'espace). Absent : charte bleue de Clair. */
   colors?: ChartColors;
+  /** Tableau de bord de pilotage : catégorie de revenu et activité de chaque ligne, et moment de facturation des collectes.
+   *  Absent : non paramétré (tout le CA est « Non ventilé », aucune activité rattachée, déblocages n.d.). */
+  pilot?: PilotRules;
 };
+/** Catégories de revenu du tableau de bord ; une ligne sans catégorie reste « Non ventilé ». */
+export const REVENUE_CATEGORIES = [
+  { id: "dons", label: "Dons" },
+  { id: "credit", label: "Crédit" },
+  { id: "gestion", label: "Gestion" },
+  { id: "partenariats", label: "Partenariats" },
+  { id: "divers", label: "Divers" },
+] as const;
+export type RevenueCategory = typeof REVENUE_CATEGORIES[number]["id"];
+/** Activité sous-jacente (filtre du tableau de bord), distincte de la nature du revenu. */
+export const ACTIVITIES = [{ id: "dons", label: "Dons" }, { id: "credit", label: "Crédit" }] as const;
+export type Activity = typeof ACTIVITIES[number]["id"];
+export type PilotLine = { label: string; category: RevenueCategory | null; activity: Activity | null };
+export type PilotRules = {
+  lines: PilotLine[];
+  /** Les factures des lignes comptées dans le volume sont émises au déblocage des fonds : leur volume = financement débloqué. */
+  releasedAtInvoice: boolean;
+};
+const isCategory = (v: unknown): v is RevenueCategory => REVENUE_CATEGORIES.some((c) => c.id === v);
+const isActivity = (v: unknown): v is Activity => ACTIVITIES.some((a) => a.id === v);
+/** Proposition affichée dans le formulaire tant que rien n'est enregistré (jamais appliquée sans enregistrement). */
+export function suggestPilotLine(label: string): PilotLine {
+  const k = normalizeLabel(label).toLowerCase();
+  if (/\bdons?\b|donation/.test(k)) return { label, category: "dons", activity: "dons" };
+  if (/gestion|debit ?term|echeance/.test(k)) return { label, category: "gestion", activity: "credit" };
+  if (/credit|pret|lending/.test(k)) return { label, category: "credit", activity: "credit" };
+  if (/sponsor|partenaria|mecenat/.test(k)) return { label, category: "partenariats", activity: null };
+  if (/penalit|divers/.test(k)) return { label, category: "divers", activity: null };
+  return { label, category: null, activity: null };
+}
 /** Séries dans l'ordre (#RRGGBB), puis couleurs de hausse et de baisse ; null = couleur de Clair gardée. */
 export type ChartColors = { series: string[]; up: string | null; down: string | null; current?: string | null; previous?: string | null };
 export const MAX_SERIES_COLORS = 6;
@@ -118,7 +151,24 @@ export function parseSalesRules(value: unknown): SalesRules | null {
     if (up === undefined || down === undefined || current === undefined || previous === undefined) return null;
     colors = { series: series as string[], up, down, ...(current ? { current } : {}), ...(previous ? { previous } : {}) };
   }
-  return { version: 1, lines, volumeColumn: col(v.volumeColumn), geoColumn: col(v.geoColumn), domestic, runoff, ...(aliases.length ? { aliases } : {}), ...(colors ? { colors } : {}) };
+  // Champ ajouté après coup : absent = tableau de bord non paramétré ; présent, chaque ligne doit exister dans les règles.
+  let pilot: PilotRules | null = null;
+  if (v.pilot !== undefined) {
+    const pr = v.pilot as Record<string, unknown> | null;
+    if (!pr || typeof pr !== "object" || !Array.isArray(pr.lines) || typeof pr.releasedAtInvoice !== "boolean") return null;
+    const pl: PilotLine[] = [];
+    for (const raw of pr.lines) {
+      if (!raw || typeof raw !== "object") return null;
+      const x = raw as Record<string, unknown>;
+      const label = text(x.label, 80);
+      if (!lines.some((l) => l.label === label) || pl.some((y) => y.label === label)) return null;
+      if (x.category !== null && !isCategory(x.category)) return null;
+      if (x.activity !== null && !isActivity(x.activity)) return null;
+      pl.push({ label, category: x.category as RevenueCategory | null, activity: x.activity as Activity | null });
+    }
+    pilot = { lines: pl, releasedAtInvoice: pr.releasedAtInvoice };
+  }
+  return { version: 1, lines, volumeColumn: col(v.volumeColumn), geoColumn: col(v.geoColumn), domestic, runoff, ...(aliases.length ? { aliases } : {}), ...(colors ? { colors } : {}), ...(pilot ? { pilot } : {}) };
 }
 
 // Les intitulés de colonnes et les valeurs se comparent sans tenir compte des majuscules, des accents ni de la ponctuation
@@ -378,7 +428,20 @@ export function salesRulesFromForm(form: FormData, columns: string[]): SalesRule
   const current = colorOf("colorCurrent", "Couleur de l'année en cours");
   const previous = colorOf("colorPrevious", "Couleur de l'année précédente");
   const colors = series.length || up || down || current || previous ? { series, up, down, ...(current ? { current } : {}), ...(previous ? { previous } : {}) } : null;
-  return { version: 1, lines, volumeColumn, geoColumn, domestic: geoColumn ? domestic : [], runoff, ...(aliases.length ? { aliases } : {}), ...(colors ? { colors } : {}) };
+  // Tableau de bord : catégorie et activité lues sur la même ligne du formulaire que la ligne d'activité.
+  const pilotLines: PilotLine[] = [];
+  for (let i = 0; i < MAX_RULE_LINES; i++) {
+    const label = str(`line-${i}-label`).slice(0, 80);
+    if (!label || !lines.some((l) => l.label === label)) continue;
+    const category = str(`line-${i}-category`);
+    const activity = str(`line-${i}-activity`);
+    if (category && !isCategory(category)) throw new SalesRulesError(`« ${label} » : catégorie de revenu inconnue.`);
+    if (activity && !isActivity(activity)) throw new SalesRulesError(`« ${label} » : activité inconnue.`);
+    pilotLines.push({ label, category: (category || null) as RevenueCategory | null, activity: (activity || null) as Activity | null });
+  }
+  const releasedAtInvoice = form.get("releasedAtInvoice") === "on";
+  const pilot = pilotLines.some((l) => l.category || l.activity) || releasedAtInvoice ? { lines: pilotLines, releasedAtInvoice } : null;
+  return { version: 1, lines, volumeColumn, geoColumn, domestic: geoColumn ? domestic : [], runoff, ...(aliases.length ? { aliases } : {}), ...(colors ? { colors } : {}), ...(pilot ? { pilot } : {}) };
 }
 
 // ——— Comparaison avec l'exercice précédent (N / N-1) ———

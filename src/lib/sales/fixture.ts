@@ -78,3 +78,18 @@ export async function priorXlsx(): Promise<Uint8Array> {
   copy.addRow(PRIOR_ROWS[0]);
   return new Uint8Array(await wb.xlsx.writeBuffer());
 }
+
+// Réglages du tableau de bord de démonstration (mêmes factures fictives) : catégorie et activité de chaque ligne.
+export const DEMO_PILOT_RULES: SalesRules = {
+  ...SALES_RULES,
+  pilot: {
+    releasedAtInvoice: true,
+    lines: [
+      { label: "Crédit frais de services", category: "credit", activity: "credit" },
+      { label: "Dons", category: "dons", activity: "dons" },
+      { label: "Crédit frais de gestion", category: "gestion", activity: "credit" },
+      { label: "Pénalités", category: "divers", activity: null },
+      { label: "Sponsor", category: "partenariats", activity: null },
+    ],
+  },
+};
