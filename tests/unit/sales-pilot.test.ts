@@ -190,6 +190,13 @@ describe("top contributeurs", () => {
     const renamed = [...invoices, inv("2026-01-07", "Fondation Élan", 100, "Collect"), inv("2025-01-07", "FONDATION  elan", 80, "Collect")];
     const e = buildContributors({ invoices: renamed, rules, months: MONTHS, covered: cov, categories: ["credit"], top: 10 })!.rankings![0].rows.find((x) => x.customer === "Fondation Élan")!;
     expect([e.currentCents, e.previousCents, e.previousRank !== null]).toEqual([10000, 8000, true]);
+    // Clients équivalents des réglages : « Élan France » (N) est compté comme « Élan » (N-1) ; nom retenu affiché.
+    const aliased = [...invoices, inv("2026-01-07", "Élan France", 100, "Collect"), inv("2025-01-07", "ELAN", 80, "Collect")];
+    const ra = { ...rules, customerAliases: [{ from: "elan france", to: "Élan" }] };
+    const f = buildContributors({ invoices: aliased, rules: ra, months: MONTHS, covered: cov, categories: ["credit"], top: 10 })!.rankings![0].rows.find((x) => x.customer === "Élan")!;
+    expect([f.currentCents, f.previousCents, f.previousRank !== null]).toEqual([10000, 8000, true]);
+    expect(parseSalesRules(JSON.parse(JSON.stringify(ra)))?.customerAliases).toEqual([{ from: "elan france", to: "Élan" }]);
+    expect(parseSalesRules({ ...JSON.parse(JSON.stringify(ra)), customerAliases: [{ from: "ÉLAN", to: "elan" }] })).toBeNull();
   });
   it("refuse de comparer si un mois N-1 n'est pas couvert", () => {
     const r = buildContributors({ invoices, rules, months: MONTHS, covered: coveredMonths([{ firstDate: "2026-01-01", lastDate: "2026-02-28" }]), categories: ["credit"], top: 10 });

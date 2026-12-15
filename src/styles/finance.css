@@ -148,7 +148,7 @@
 .syn-badge.budget { background: color-mix(in srgb, var(--year-budget) 14%, white); color: #92400E; }
 .syn-lines { display: grid; gap: 1px; margin-top: 2px; border-top: 1px solid #F1F5F9; padding-top: 4px; }
 .syn-line { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: baseline; font-size: .72rem; color: #64748B; }
-.syn-line .syn-l { white-space: nowrap; }
+.syn-line .syn-l { white-space: normal; min-width: 0; flex: 1 1 0; }
 .syn-line b { color: #334155; font-weight: 600; font-variant-numeric: tabular-nums; }
 .syn-line em { font-style: normal; color: #92400E; font-variant-numeric: tabular-nums; }
 .syn-line .revenue-trend { font-size: .72rem; }
@@ -172,3 +172,11 @@
 .revenue-synthesis .synthesis-top-table th:first-child, .revenue-synthesis .synthesis-top-table td.num { min-width: 0; }
 .syn-line { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 6px; }
 .syn-line .syn-v { margin-left: auto; display: inline-flex; gap: 6px; white-space: nowrap; }
+
+/* Vignettes resserrées : libellé sur une ou deux lignes à gauche, montant et écart toujours à droite. */
+.syn-line { flex-wrap: nowrap; align-items: baseline; font-size: .7rem; }
+.syn-line .syn-v { flex: 0 0 auto; gap: 4px; }
+.syn-kpis.auto { grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); }
+.syn-card { padding: 8px 11px 9px; }
+.syn-card .syn-value { font-size: 1.1rem; }
+.syn-card.lead .syn-value { font-size: 1.35rem; }

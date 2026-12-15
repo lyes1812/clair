@@ -417,6 +417,9 @@ function RulesForm({ p }: { p: FinanceViewProps }) {
         return <tr key={i}><td><select className="select" name={`alias-${i}-from`} defaultValue={col(a?.from)} data-keep aria-label={`Colonne équivalente ${i + 1}`}>{options}</select></td><td><select className="select" name={`alias-${i}-to`} defaultValue={col(a?.to)} data-keep aria-label={`Lue comme, ligne ${i + 1}`}>{options}</select></td></tr>;
       })}</tbody>
     </table></div>
+    <h3>Clients équivalents (facultatif)</h3>
+    <p className="desc">Un même client écrit autrement d&apos;une année à l&apos;autre : une ligne par client, « nom lu = nom retenu » (par exemple « AMARENCO FRANCE = AMARENCO »). Utilisé pour les premiers clients et la comparaison N / N-1.</p>
+    <textarea className="input" name="customerAliases" rows={4} data-testid="sales-rules-customer-aliases" defaultValue={(rules?.customerAliases ?? []).map((a) => `${a.from} = ${a.to}`).join("\n")} aria-label="Clients équivalents" />
     <h3>Portefeuille en remboursement (facultatif)<GlossaryLink slug={p.slug} term={VENTES_TERMS.extinction} /></h3>
     <div className="inline-form" data-testid="sales-rules-runoff">
       <div className="field-row"><label htmlFor="sales-runoff-line">Ligne facturée à chaque échéance</label><select className="select" id="sales-runoff-line" name="runoffLine" defaultValue={rules?.runoff?.line ?? ""} data-keep><option value="">—</option>{(rules?.lines ?? []).map((l) => <option key={l.label} value={l.label}>{l.label}</option>)}</select></div>
@@ -445,6 +448,7 @@ function RulesSummary({ p }: { p: FinanceViewProps }) {
     <li>Budget de CA : {rules.budget ? `${rules.budget.year} · ${(Object.keys(rules.budget.categories) as (keyof typeof rules.budget.categories)[]).map((k) => `${REVENUE_CATEGORIES.find((c) => c.id === k)?.label} ${formatEuros(Object.values(rules.budget!.categories[k]!).reduce((t, v) => t + v, 0))}`).join(" ; ")}` : "non saisi (budget du Studio Finance)"}</li>
     <li>Volume d&apos;affaires : {rules.volumeColumn ? `colonne « ${rules.volumeColumn} »` : "non suivi"}</li>
     <li>France / export : {rules.geoColumn ? `colonne « ${rules.geoColumn} », France = ${rules.domestic.join(", ")}` : "non suivi"}</li>
+    <li>Clients équivalents : {rules.customerAliases?.length ? rules.customerAliases.map((a) => `« ${a.from} » = « ${a.to} »`).join(" ; ") : "aucun"}</li>
     <li>Colonnes équivalentes : {rules.aliases?.length ? rules.aliases.map((a) => `« ${a.from} » lue comme « ${a.to} »`).join(" ; ") : "aucune"}</li>
     <li>Couleurs des graphiques : {rules.colors ? [rules.colors.series.length ? `séries ${rules.colors.series.join(", ")}` : null, rules.colors.up ? `hausse ${rules.colors.up}` : null, rules.colors.down ? `baisse ${rules.colors.down}` : null, rules.colors.current ? `année en cours ${rules.colors.current}` : null, rules.colors.previous ? `année précédente ${rules.colors.previous}` : null].filter(Boolean).join(" · ") : "charte de Clair"}</li>
     <li>Portefeuille en remboursement : {rules.runoff ? `« ${rules.runoff.line} », projet « ${rules.runoff.projectColumn} », échéance « ${rules.runoff.scheduleColumn} »${rules.runoff.outstandingColumn ? `, capital restant dû « ${rules.runoff.outstandingColumn} »` : ""}` : "non suivi"}</li>

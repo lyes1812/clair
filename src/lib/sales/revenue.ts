@@ -25,6 +25,9 @@ export type SalesRules = {
   runoff: RunoffRules | null;
   /** Intitulés équivalents d'un fichier à l'autre : la colonne `from` d'un fichier est lue comme la colonne `to`. */
   aliases?: ColumnAlias[];
+  /** Clients équivalents (même client sous deux noms, par exemple « AMARENCO FRANCE » et « AMARENCO ») : `from` est compté comme `to`.
+   *  La casse, les accents et les espaces sont déjà ignorés. Absent : aucune équivalence. */
+  customerAliases?: CustomerAlias[];
   /** Couleurs des graphiques de l'onglet Chiffre d'affaires (charte de l'espace). Absent : charte bleue de Clair. */
   colors?: ChartColors;
   /** Tableau de bord de pilotage : catégorie de revenu et activité de chaque ligne, et moment de facturation des collectes.
@@ -95,6 +98,8 @@ export function hexColor(v: string): string | null {
 }
 export type ColumnAlias = { from: string; to: string };
 export const MAX_ALIASES = 6;
+export const MAX_CUSTOMER_ALIASES = 60;
+export type CustomerAlias = { from: string; to: string };
 export type RunoffRules = {
   /** Libellé de la ligne d'activité facturée à chaque échéance. */
   line: string;
@@ -159,6 +164,17 @@ export function parseSalesRules(value: unknown): SalesRules | null {
       aliases.push({ from, to });
     }
   }
+  const customerAliases: CustomerAlias[] = [];
+  if (v.customerAliases !== undefined) {
+    if (!Array.isArray(v.customerAliases) || v.customerAliases.length > MAX_CUSTOMER_ALIASES) return null;
+    for (const a of v.customerAliases) {
+      if (!a || typeof a !== "object") return null;
+      const from = text((a as Record<string, unknown>).from, 200);
+      const to = text((a as Record<string, unknown>).to, 200);
+      if (!from || !to || customerKey(from) === customerKey(to)) return null;
+      customerAliases.push({ from, to });
+    }
+  }
   // Champ ajouté après coup : absent = charte de Clair ; présent, chaque couleur doit être un #RRGGBB.
   let colors: ChartColors | null = null;
   if (v.colors !== undefined) {
@@ -205,7 +221,7 @@ export function parseSalesRules(value: unknown): SalesRules | null {
     }
     budget = { year: b.year, categories: cats };
   }
-  return { version: 1, lines, volumeColumn: col(v.volumeColumn), geoColumn: col(v.geoColumn), domestic, runoff, ...(aliases.length ? { aliases } : {}), ...(colors ? { colors } : {}), ...(pilot ? { pilot } : {}), ...(budget ? { budget } : {}) };
+  return { version: 1, lines, volumeColumn: col(v.volumeColumn), geoColumn: col(v.geoColumn), domestic, runoff, ...(aliases.length ? { aliases } : {}), ...(customerAliases.length ? { customerAliases } : {}), ...(colors ? { colors } : {}), ...(pilot ? { pilot } : {}), ...(budget ? { budget } : {}) };
 }
 
 // Les intitulés de colonnes et les valeurs se comparent sans tenir compte des majuscules, des accents ni de la ponctuation
@@ -366,11 +382,13 @@ export function buildRevenue(invoices: SalesInvoice[], rules: SalesRules | null,
     };
   }
   const byCustomer = new Map<string, { cents: number; count: number }>();
+  const customerOf = customerResolver(rules);
   for (const inv of inPeriod) {
-    const c = byCustomer.get(inv.customer) ?? { cents: 0, count: 0 };
+    const name = customerOf(inv.customer);
+    const c = byCustomer.get(name) ?? { cents: 0, count: 0 };
     c.cents += inv.htCents;
     c.count++;
-    byCustomer.set(inv.customer, c);
+    byCustomer.set(name, c);
   }
   const totalHt = report.ht.total.cents;
   report.customers = [...byCustomer.entries()]
@@ -378,6 +396,15 @@ export function buildRevenue(invoices: SalesInvoice[], rules: SalesRules | null,
     .slice(0, 10)
     .map(([customer, c]) => ({ customer, total: value(c.cents), count: c.count, share: totalHt ? c.cents / totalHt : null }));
   return report;
+}
+
+/** Clé de rapprochement d'un client : sans casse, sans accents, espaces réduits. */
+export const customerKey = (name: string) => name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLocaleLowerCase("fr");
+
+/** Nom retenu d'un client d'après les clients équivalents des réglages (sinon le nom lu). */
+export function customerResolver(rules: Pick<SalesRules, "customerAliases"> | null | undefined): (name: string) => string {
+  const map = new Map((rules?.customerAliases ?? []).map((a) => [customerKey(a.from), a.to]));
+  return (name) => map.get(customerKey(name)) ?? name;
 }
 
 /** Valeurs distinctes d'une colonne (pour proposer les conditions des règles), les plus fréquentes d'abord. */
@@ -446,6 +473,17 @@ export function salesRulesFromForm(form: FormData, columns: string[]): SalesRule
     if (aliases.some((a) => sameColumn(a.from, from))) throw new SalesRulesError(`« ${from} » est déclarée deux fois comme colonne équivalente.`);
     aliases.push({ from, to });
   }
+  // Clients équivalents : une ligne « nom lu = nom retenu ».
+  const customerAliases: CustomerAlias[] = [];
+  const rawCustomers = str("customerAliases").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (rawCustomers.length > MAX_CUSTOMER_ALIASES) throw new SalesRulesError(`Clients équivalents : ${MAX_CUSTOMER_ALIASES} lignes au plus.`);
+  rawCustomers.forEach((l, i) => {
+    const parts = l.split("=").map((x) => x.trim());
+    if (parts.length !== 2 || !parts[0] || !parts[1]) throw new SalesRulesError(`Clients équivalents, ligne ${i + 1} : écris « nom lu = nom retenu ».`);
+    if (customerKey(parts[0]) === customerKey(parts[1])) throw new SalesRulesError(`Clients équivalents, ligne ${i + 1} : les deux noms sont déjà identiques (casse et accents ignorés).`);
+    if (customerAliases.some((a) => customerKey(a.from) === customerKey(parts[0]))) throw new SalesRulesError(`Clients équivalents : « ${parts[0]} » est déclaré deux fois.`);
+    customerAliases.push({ from: parts[0].slice(0, 200), to: parts[1].slice(0, 200) });
+  });
   const colorOf = (name: string, label: string) => {
     const raw = str(name);
     if (!raw) return null;
@@ -494,7 +532,7 @@ export function salesRulesFromForm(form: FormData, columns: string[]): SalesRule
     if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new SalesRulesError("Budget : année invalide.");
     budget = { year, categories: cats };
   }
-  return { version: 1, lines, volumeColumn, geoColumn, domestic: geoColumn ? domestic : [], runoff, ...(aliases.length ? { aliases } : {}), ...(colors ? { colors } : {}), ...(pilot ? { pilot } : {}), ...(budget ? { budget } : {}) };
+  return { version: 1, lines, volumeColumn, geoColumn, domestic: geoColumn ? domestic : [], runoff, ...(aliases.length ? { aliases } : {}), ...(customerAliases.length ? { customerAliases } : {}), ...(colors ? { colors } : {}), ...(pilot ? { pilot } : {}), ...(budget ? { budget } : {}) };
 }
 
 // ——— Comparaison avec l'exercice précédent (N / N-1) ———
