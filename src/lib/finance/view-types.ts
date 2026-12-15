@@ -21,6 +21,8 @@ export type FinanceRevenue = {
     files?: { filename: string; invoiceCount: number; firstDate: string | null; lastDate: string | null }[] } | null;
   /** Comparaison avec les mêmes mois de l'année précédente (null : aucune facture en vigueur). */
   comparison?: RevenueComparison | null;
+  /** Dernier mois couvert par les factures quand la période choisie va au-delà (la vue s'y arrête) ; null sinon. */
+  cutAfter?: string | null;
   report: RevenueReport | null;
   rules: { value: SalesRules; updatedAt: string } | null;
   columns: string[];
@@ -49,6 +51,8 @@ export type FinanceViewProps = {
   mappings: FinanceMapping[];
   revision: number;
   source: SourceResolution;
+  /** Onglet Chiffre d'affaires : page des réglages (correspondances) au lieu du tableau de bord. */
+  revenueSettings?: boolean;
   sourceNotice: string;
   rhOptions: { id: string; name: string; firstMonth: string; lastMonth: string }[];
   canEdit: boolean;

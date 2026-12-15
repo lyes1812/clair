@@ -6,13 +6,13 @@ import { ExportMenu } from "@/components/ExportMenu";
 import { SourceBadge } from "@/components/SourceBadge";
 import { SearchableSelect } from "@/components/SearchableSelect";
 import { BarChart, LineChart, type ChartSeries } from "@/components/charts";
-import { formatMonth } from "@/lib/dates";
+import { formatDate, formatMonth } from "@/lib/dates";
 import { FINANCE_ROWS, type FinanceCell, type FinanceMonth, type FinancePlan, type FinanceProjectionMonth, type FinanceRowId } from "@/lib/finance/types";
 import { FINANCE_VIEWS, type FinanceViewProps } from "@/lib/finance/view-types";
 import { ActionForm } from "../studio-rh/hypotheses/ActionForm";
 import { Field } from "../studio-rh/hypotheses/shared";
 import { FinancePlanGrid } from "./FinancePlanGrid";
-import { RevenueView } from "./RevenueView";
+import { RevenueSettings, RevenueView } from "./RevenueView";
 import { ReadDetails, Tile } from "../studio-rh/masse-salariale/components";
 
 const QUESTIONS = {
@@ -155,17 +155,25 @@ function Variance({ p }: { p: FinanceViewProps }) {
   </>;
 }
 
+/** L'onglet Chiffre d'affaires lit les factures clients (export du back-office), pas la source comptable du domaine finance. */
+function SalesSourceBadge({ p }: { p: FinanceViewProps }) {
+  const l = p.revenue?.ledger;
+  return <p className="source-badge" data-testid="source-badge-sales"><span>Source :</span>
+    {l ? <strong>Factures clients (export du back-office){l.appliedAt ? ` — appliquées le ${formatDate(l.appliedAt.slice(0, 10))}` : ""}</strong> : <span className="nd">n.d. — aucun fichier de factures clients appliqué.</span>}
+    {" "}<a href={`/e/${p.slug}/donnees/sales`}>Données</a></p>;
+}
+
 export function FinanceView(p: FinanceViewProps) {
   return <div className="finance-view" data-testid="studio-finance">
     <header className="finance-header"><div><span className="label">Studio Finance</span><h1>{FINANCE_VIEWS.find((view) => view.id === p.view)?.label}</h1><p className="desc">{QUESTIONS[p.view]}</p></div><ExportMenu testid="finance-export" options={[{ label: "Excel — données et plans", href: href(p, { format: "xlsx" }, "/export") }, { label: "CSV — données et plans", href: href(p, { format: "csv" }, "/export") }]} /></header>
     <FamilyTabs current={p.view} label="Vues du Studio Finance" testid="finance-tabs" tabs={FINANCE_VIEWS.map((view) => ({ key: view.id, label: view.label, href: href(p, { vue: view.id }) }))} />
     <div className="ms-read finance-read">
-      <SourceBadge resolution={p.source} slug={p.slug} />
+      {p.view === "revenue" ? <SalesSourceBadge p={p} /> : <SourceBadge resolution={p.source} slug={p.slug} />}
       <ReadDetails>{p.sourceNotice && <p className="ms-read-line">{p.sourceNotice}</p>}<p className="ms-read-line">Un montant n.d. reste inconnu ; une case vide du budget n’est pas un zéro. Les détails et les sources figurent aussi dans les exports.</p></ReadDetails>
     </div>
     <Filters p={p} />
     <p className="finance-coverage desc">Période : {p.months.length ? `${formatMonth(p.months[0])} → ${formatMonth(p.months[p.months.length - 1])}` : "n.d."}</p>
-    {p.view === "overview" ? <Overview p={p} /> : p.view === "revenue" ? <RevenueView p={p} /> : p.view === "pnl" ? <Pnl p={p} /> : p.view === "mapping" ? <Mapping p={p} /> : p.view === "plans" ? <Plans p={p} /> : <Variance p={p} />}
+    {p.view === "overview" ? <Overview p={p} /> : p.view === "revenue" ? (p.revenueSettings ? <RevenueSettings p={p} /> : <RevenueView p={p} />) : p.view === "pnl" ? <Pnl p={p} /> : p.view === "mapping" ? <Mapping p={p} /> : p.view === "plans" ? <Plans p={p} /> : <Variance p={p} />}
   </div>;
 }
 

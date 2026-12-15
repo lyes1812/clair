@@ -115,6 +115,19 @@ describe("comparaison N / N-1", () => {
     expect(gap.customers.current).toBeNull();
   });
 
+  it("dossiers mis en service : factures des lignes du volume ; 2026 janv. 1, févr. 1 contre 2025 janv. 1, févr. 1 ; mois non couvert n.d.", async () => {
+    const { invoices } = await load();
+    const r = buildRevenue(invoices, RULES, ["2026-01", "2026-02"]);
+    expect(r.launches).toEqual({ lines: [{ label: "Crédit frais de services", total: 1 }, { label: "Dons", total: 1 }], total: 2, byMonth: { "2026-01": 1, "2026-02": 1 } });
+    const c = compareRevenue(invoices, RULES, ["2026-01", "2026-02"], covered)!;
+    expect(c.launches).toEqual({ current: { "2026-01": 1, "2026-02": 1 }, previous: { "2026-01": 1, "2026-02": 1 }, currentTotal: 2, previousTotal: 2 });
+    const mar = compareRevenue(invoices, RULES, ["2026-01", "2026-02", "2026-03"], covered)!;
+    expect(mar.launches!.current["2026-03"]).toBeNull();
+    expect(mar.launches!.previous["2026-03"]).toBe(1);
+    expect(mar.launches!.currentTotal).toBeNull();
+    expect(buildRevenue(invoices, { ...RULES, lines: RULES.lines.map((l) => ({ ...l, volume: false })), volumeColumn: null }, ["2026-01"]).launches).toBeNull();
+  });
+
   it("un mois non couvert est n.d., jamais zéro : mars 2026 (aucun fichier) rend le cumul et l'écart n.d.", async () => {
     const { invoices } = await load();
     const c = compareRevenue(invoices, RULES, ["2026-01", "2026-02", "2026-03"], covered)!;
@@ -135,6 +148,24 @@ describe("comparaison N / N-1", () => {
   it("mois couverts : du mois de la première au mois de la dernière facture, à cheval sur deux années", () => {
     expect([...coveredMonths([{ firstDate: "2025-11-30", lastDate: "2026-02-01" }])]).toEqual(["2025-11", "2025-12", "2026-01", "2026-02"]);
     expect(coveredMonths([{ firstDate: null, lastDate: null }]).size).toBe(0);
+  });
+});
+
+describe("couleurs des graphiques (charte de l'espace)", () => {
+  const form = (extra: Record<string, string>) => {
+    const f = new FormData();
+    f.set("line-0-label", "Crédit frais de services"); f.set("line-0-c0-col", "type_de_facture"); f.set("line-0-c0-val", "Collecte");
+    for (const [k, v] of Object.entries(extra)) f.set(k, v);
+    return f;
+  };
+  it("saisie : #RRGGBB ou RRGGBB, casse indifférente ; vide = charte de Clair ; forme invalide refusée", () => {
+    const rules = salesRulesFromForm(form({ colorSeries: "#0000FF, 00aa00", colorUp: "00AA00", colorCurrent: "#00aa00", colorPrevious: "#FF8800" }), ["type_de_facture"]);
+    expect(rules.colors).toEqual({ series: ["#0000ff", "#00aa00"], up: "#00aa00", down: null, current: "#00aa00", previous: "#ff8800" });
+    expect(salesRulesFromForm(form({}), ["type_de_facture"])).not.toHaveProperty("colors");
+    expect(() => salesRulesFromForm(form({ colorUp: "vert" }), ["type_de_facture"])).toThrow(/#RRGGBB/);
+    expect(() => salesRulesFromForm(form({ colorSeries: "#000001 #000002 #000003 #000004 #000005 #000006 #000007" }), ["type_de_facture"])).toThrow(/6 au plus/);
+    expect(parseSalesRules(rules)).toEqual(rules);
+    expect(parseSalesRules({ ...rules, colors: { series: ["red"], up: null, down: null } })).toBeNull();
   });
 });
 

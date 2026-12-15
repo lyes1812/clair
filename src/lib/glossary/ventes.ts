@@ -11,6 +11,7 @@ export const VENTES_TERMS = {
   extinction: "ca-extinction-portefeuille",
   comparaison: "ca-comparaison-n-1",
   caParClient: "ca-moyen-par-client",
+  miseEnService: "ca-mise-en-service",
 } as const;
 
 const FAMILY = "Chiffre d'affaires" as const;
@@ -58,6 +59,14 @@ export const GLOSSARY_VENTES: GlossaryEntry[] = [
     family: FAMILY,
     formula: "Écart = CA facturé − ligne Chiffre d'affaires du compte de résultat (comptes affectés au chiffre d'affaires dans le Modèle)",
     definition: "Comparaison mois par mois du chiffre d'affaires facturé et du chiffre d'affaires comptable de la source retenue (Pennylane ou FEC). Rien n'est fusionné : un écart signale une facture à établir, un décalage de date, un avoir ou une écriture de clôture, à expliquer dans la source.",
+  },
+  {
+    id: VENTES_TERMS.miseEnService,
+    term: "Dossier mis en service",
+    family: FAMILY,
+    formula: "Dossiers mis en service du mois = factures du mois classées dans une ligne d'activité comptée dans le volume d'affaires",
+    definition: "Un dossier mis en ligne donne lieu à une facture de collecte (par exemple frais de services d'un prêt ou commission d'un don) : chaque facture d'une ligne marquée « dans le volume » compte pour un dossier. Les lignes retenues sont celles des correspondances de l'espace. La comparaison prend les mêmes mois de l'année précédente ; un mois qu'aucun fichier ne couvre est n.d.",
+    see: [VENTES_TERMS.volume],
   },
   {
     id: VENTES_TERMS.caParClient,

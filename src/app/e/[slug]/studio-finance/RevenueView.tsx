@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { Money } from "@/components/Money";
 import { GlossaryLink } from "@/components/GlossaryLink";
 import { BarChart, DonutChart, LineChart, RateStrip, WaterfallChart } from "@/components/charts";
@@ -7,7 +8,7 @@ import { formatEuros } from "@/lib/money";
 import type { FinanceCell } from "@/lib/finance/types";
 import type { FinanceViewProps } from "@/lib/finance/view-types";
 import { VENTES_TERMS } from "@/lib/glossary/ventes";
-import { MAX_ALIASES, MAX_CONDITIONS, MAX_RULE_LINES, type CompareRow, type RevenueComparison, type RevenueRow, type SalesLineRule } from "@/lib/sales/revenue";
+import { MAX_ALIASES, MAX_CONDITIONS, MAX_RULE_LINES, MAX_SERIES_COLORS, sameColumn, type ChartColors, type CompareRow, type RevenueComparison, type RevenueReport, type RevenueRow, type SalesLineRule } from "@/lib/sales/revenue";
 import type { RateLine, Runoff } from "@/lib/sales/insights";
 import { ActionForm } from "../studio-rh/hypotheses/ActionForm";
 import { Tile } from "../studio-rh/masse-salariale/components";
@@ -64,6 +65,34 @@ function ShareBar({ parts, testid }: { parts: { label: string; cents: number | n
     </div>
     <ul className="share-bar-legend">{parts.map((x, i) => <li key={x.label}><i className="swatch" style={{ background: `var(--chart-${[1, 4, 3, 6][i % 4]})` }} aria-hidden="true" /><span>{x.label}</span><b>{share(x.cents!).toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %</b><Money cents={x.cents!} /></li>)}</ul>
   </div>;
+}
+
+const YEAR_CURRENT = "var(--year-current, var(--chart-1))";
+const YEAR_PREVIOUS = "var(--year-previous, var(--chart-7))";
+
+/** Densité des mises en service : dossiers mis en ligne par mois, année en cours contre année précédente (mêmes mois). */
+function LaunchesSection({ p, rep, c }: { p: FinanceViewProps; rep: RevenueReport; c: RevenueComparison | null }) {
+  const l = rep.launches;
+  if (!l) return null;
+  const months = rep.months;
+  const cl = c?.launches ?? null;
+  const shortMonths = months.map((m) => formatMonth(m).split(" ")[0]);
+  const year = months[0]?.slice(0, 4);
+  const gap = cl && cl.currentTotal !== null && cl.previousTotal !== null ? cl.currentTotal - cl.previousTotal : null;
+  const share = gap !== null && cl!.previousTotal ? gap / cl!.previousTotal : null;
+  const series = [{ key: "current", name: year ?? "N", color: YEAR_CURRENT, values: months.map((m) => (cl ? cl.current[m] : l.byMonth[m])), reasons: months.map((m) => (cl && cl.current[m] === null ? "aucun fichier de factures ne couvre ce mois" : null)) }];
+  if (cl && c) series.push({ key: "previous", name: String(c.previousYear), color: YEAR_PREVIOUS, values: months.map((m) => cl.previous[m]), reasons: months.map((m) => (cl.previous[m] === null ? "aucun fichier de factures ne couvre ce mois" : null)) });
+  return <section className="panel finance-section" data-testid="revenue-launches">
+    <h2>Dossiers mis en service<GlossaryLink slug={p.slug} term={VENTES_TERMS.miseEnService} /></h2>
+    <p className="desc">Une facture d&apos;une ligne comptée dans le volume ({l.lines.map((x) => x.label).join(", ")}) = un dossier mis en ligne. {l.lines.map((x) => `${x.label} : ${x.total}`).join(" · ")}.</p>
+    <dl className="facts ms-tiles two finance-kpis" data-testid="revenue-launches-kpis">
+      <Tile testid="revenue-launches-total" label={`Mises en service ${year ?? ""}`} main value={String(cl ? cl.currentTotal ?? "n.d." : l.total)} nd={cl ? cl.currentTotal === null : false} sparkline={months.map((m) => l.byMonth[m])}
+        compare={<span className="tile-foot">{cl && c ? <>{c.previousYear} mêmes mois : {cl.previousTotal ?? "n.d."}</> : "année précédente n.d."}</span>} />
+      <Tile testid="revenue-launches-gap" label="Écart de mises en service" value={gap === null ? "n.d." : `${gap > 0 ? "+" : ""}${gap}`} nd={gap === null}
+        compare={<span className="tile-foot">{share === null ? "évolution n.d." : pctText(share)}</span>} />
+    </dl>
+    <BarChart testid="revenue-launches-chart" title="Mises en service par mois" label="Dossiers mis en service par mois, année en cours et année précédente" categories={shortMonths} categoryTitles={months.map(formatMonth)} unit="nombre" series={series} />
+  </section>;
 }
 
 function RatesSection({ p, rates, months }: { p: FinanceViewProps; rates: RateLine[]; months: string[] }) {
@@ -164,7 +193,7 @@ function RevenueBoard({ p, b }: { p: FinanceViewProps; b: Board }) {
   return <>
     <dl className="facts ms-tiles four finance-kpis" data-testid="revenue-kpis">
       <Tile testid="revenue-kpi-ht" label="CA facturé HT" main value={<Amount cell={rep.ht.total} />} nd={rep.ht.total.cents === null} sparkline={months.map((m) => rep.ht.months[m].cents)}
-        compare={<span className="tile-foot">{rep.invoiceCount} facture(s){c ? <> · {c.previousYear} : <Amount cell={c.total.previousTotal} /></> : null}</span>} />
+        compare={<span className="tile-foot">{rep.launches ? `${rep.launches.total} dossier(s) mis en service` : "mises en service n.d. (aucune ligne dans le volume)"}{c ? <> · {c.previousYear} : <Amount cell={c.total.previousTotal} /></> : null}</span>} />
       <Tile testid="revenue-kpi-growth" label={c ? `Croissance vs ${c.previousYear}` : "Croissance vs N-1"} value={c ? pctText(c.total.gapShare) : "n.d."} nd={!c || c.total.gapShare === null} ndLong trend={c ? trendOf(c.total) : undefined}
         sparkline={c ? months.map((m) => (c.total.current[m].cents === null || c.total.previous[m].cents === null ? null : c.total.current[m].cents! - c.total.previous[m].cents!)) : undefined}
         compare={<span className="tile-foot">{c ? <>écart <Amount cell={c.total.gap} signed /> sur les mêmes mois</> : "aucune année précédente"}</span>} />
@@ -225,7 +254,7 @@ function RevenueBoard({ p, b }: { p: FinanceViewProps; b: Board }) {
         </Detail> : null}
         {lines ? <Detail label={`Détail ${months.length ? formatMonth(months[0]).split(" ")[1] ?? "" : ""} par mois et par ligne`}><RowsTable rows={lines} total={rep.ht} months={months} title="Ligne d'activité" testid="revenue-lines-table" share={rep.ht.total} /></Detail> : <p className="notice" data-testid="revenue-lines-nd">n.d. — aucune correspondance de lignes d&apos;activité enregistrée : seul le total est affiché.</p>}
         <Detail label="TVA et TTC (montants du fichier)"><RowsTable rows={[rep.vat, rep.ttc]} months={months} title="TVA et TTC (montants du fichier)" testid="revenue-vat-table" /></Detail>
-        {rep.unclassified && rep.unclassified.count ? <p className="notice" data-testid="revenue-unclassified">{rep.unclassified.count} facture(s) sans ligne d&apos;activité : aucune correspondance ne les classe. Complète les correspondances en bas de page.</p> : null}
+        {rep.unclassified && rep.unclassified.count ? <p className="notice" data-testid="revenue-unclassified">{rep.unclassified.count} facture(s) sans ligne d&apos;activité : aucune correspondance ne les classe. <a href={`/e/${p.slug}/studio-finance?vue=revenue&reglages=1`}>Compléter les correspondances</a>.</p> : null}
       </section>
       <section className="panel finance-section">
         <h2>CA HT par mois et par ligne d&apos;activité</h2>
@@ -243,6 +272,18 @@ function RevenueBoard({ p, b }: { p: FinanceViewProps; b: Board }) {
   </>;
 }
 
+/** Charte de l'espace : les couleurs enregistrées remplacent les séries 1 à 6 et la hausse / baisse ; le gris de l'année précédente reste. */
+function themeStyle(colors: ChartColors | undefined): CSSProperties | undefined {
+  if (!colors) return undefined;
+  const vars: Record<string, string> = {};
+  colors.series.forEach((c, i) => { vars[`--chart-${i + 1}`] = c; });
+  if (colors.up) vars["--good"] = colors.up;
+  if (colors.down) vars["--bad"] = colors.down;
+  if (colors.current) vars["--year-current"] = colors.current;
+  if (colors.previous) vars["--year-previous"] = colors.previous;
+  return vars as CSSProperties;
+}
+
 function RulesForm({ p }: { p: FinanceViewProps }) {
   const r = p.revenue!;
   const rules = r.rules?.value;
@@ -250,6 +291,9 @@ function RulesForm({ p }: { p: FinanceViewProps }) {
   while (lines.length < Math.min(MAX_RULE_LINES, (rules?.lines.length ?? 0) + 3)) lines.push(null);
   const listed = Object.entries(r.values);
   const options = <><option value="">—</option>{r.columns.map((c) => <option key={c} value={c}>{c}</option>)}</>;
+  // Une colonne enregistrée sous une autre casse (« echeance ») reste sélectionnée sur l'intitulé du fichier (« Echeance »).
+  const col = (v: string | null | undefined) => (v ? r.columns.find((k) => sameColumn(k, v)) ?? v : "");
+  const colors = rules?.colors;
   return <ActionForm action={p.saveSalesRules} submit="Enregistrer les correspondances" testid="sales-rules-save">
     <p className="desc">Une ligne d&apos;activité classe les factures dont toutes les conditions sont vraies ; les lignes sont lues dans l&apos;ordre, la première vraie l&apos;emporte. Laisse une ligne vide pour l&apos;ignorer.<GlossaryLink slug={p.slug} term={VENTES_TERMS.ligneActivite} /></p>
     {listed.map(([c, vals]) => <datalist key={c} id={`sales-values-${r.columns.indexOf(c)}`}>{vals.map((v) => <option key={v} value={v} />)}</datalist>)}
@@ -261,7 +305,7 @@ function RulesForm({ p }: { p: FinanceViewProps }) {
           {Array.from({ length: MAX_CONDITIONS }, (_, j) => {
             const c = l?.when[j];
             const listId = c && r.values[c.column] ? `sales-values-${r.columns.indexOf(c.column)}` : undefined;
-            return <td key={j}><select className="select" name={`line-${i}-c${j}-col`} defaultValue={c?.column ?? ""} data-keep aria-label={`Colonne de la condition ${j + 1}, ligne ${i + 1}`}>{options}</select> = <input className="input" name={`line-${i}-c${j}-val`} defaultValue={c?.value ?? ""} list={listId} maxLength={200} aria-label={`Valeur de la condition ${j + 1}, ligne ${i + 1}`} /></td>;
+            return <td key={j}><select className="select" name={`line-${i}-c${j}-col`} defaultValue={col(c?.column)} data-keep aria-label={`Colonne de la condition ${j + 1}, ligne ${i + 1}`}>{options}</select> = <input className="input" name={`line-${i}-c${j}-val`} defaultValue={c?.value ?? ""} list={listId} maxLength={200} aria-label={`Valeur de la condition ${j + 1}, ligne ${i + 1}`} /></td>;
           })}
           <td><input type="checkbox" name={`line-${i}-volume`} defaultChecked={l?.volume ?? false} aria-label={`Ligne ${i + 1} comptée dans le volume d'affaires`} /></td>
         </tr>)}</tbody>
@@ -269,8 +313,8 @@ function RulesForm({ p }: { p: FinanceViewProps }) {
     </div>
     {listed.length ? <details><summary>Valeurs présentes dans le fichier</summary><ul className="desc">{listed.map(([c, vals]) => <li key={c}><strong>{c}</strong> : {vals.map((v) => (v === "" ? "(vide)" : v)).join(" · ")}</li>)}</ul></details> : null}
     <div className="inline-form">
-      <div className="field-row"><label htmlFor="sales-volume-column">Colonne du volume d&apos;affaires</label><select className="select" id="sales-volume-column" name="volumeColumn" defaultValue={rules?.volumeColumn ?? ""} data-keep>{options}</select></div>
-      <div className="field-row"><label htmlFor="sales-geo-column">Colonne du pays</label><select className="select" id="sales-geo-column" name="geoColumn" defaultValue={rules?.geoColumn ?? ""} data-keep>{options}</select></div>
+      <div className="field-row"><label htmlFor="sales-volume-column">Colonne du volume d&apos;affaires</label><select className="select" id="sales-volume-column" name="volumeColumn" defaultValue={col(rules?.volumeColumn)} data-keep>{options}</select></div>
+      <div className="field-row"><label htmlFor="sales-geo-column">Colonne du pays</label><select className="select" id="sales-geo-column" name="geoColumn" defaultValue={col(rules?.geoColumn)} data-keep>{options}</select></div>
       <div className="field-row"><label htmlFor="sales-domestic">Valeurs comptées en France</label><input className="input" id="sales-domestic" name="domestic" defaultValue={rules?.domestic.join(", ") ?? ""} placeholder="FR, RE, GF…" maxLength={300} /></div>
     </div>
     <h3>Colonnes équivalentes d&apos;un fichier à l&apos;autre (facultatif)</h3>
@@ -279,15 +323,24 @@ function RulesForm({ p }: { p: FinanceViewProps }) {
       <thead><tr><th scope="col">Colonne du fichier</th><th scope="col">lue comme</th></tr></thead>
       <tbody>{Array.from({ length: Math.min(MAX_ALIASES, (rules?.aliases?.length ?? 0) + 2) }, (_, i) => {
         const a = rules?.aliases?.[i];
-        return <tr key={i}><td><select className="select" name={`alias-${i}-from`} defaultValue={a?.from ?? ""} data-keep aria-label={`Colonne équivalente ${i + 1}`}>{options}</select></td><td><select className="select" name={`alias-${i}-to`} defaultValue={a?.to ?? ""} data-keep aria-label={`Lue comme, ligne ${i + 1}`}>{options}</select></td></tr>;
+        return <tr key={i}><td><select className="select" name={`alias-${i}-from`} defaultValue={col(a?.from)} data-keep aria-label={`Colonne équivalente ${i + 1}`}>{options}</select></td><td><select className="select" name={`alias-${i}-to`} defaultValue={col(a?.to)} data-keep aria-label={`Lue comme, ligne ${i + 1}`}>{options}</select></td></tr>;
       })}</tbody>
     </table></div>
     <h3>Portefeuille en remboursement (facultatif)<GlossaryLink slug={p.slug} term={VENTES_TERMS.extinction} /></h3>
     <div className="inline-form" data-testid="sales-rules-runoff">
       <div className="field-row"><label htmlFor="sales-runoff-line">Ligne facturée à chaque échéance</label><select className="select" id="sales-runoff-line" name="runoffLine" defaultValue={rules?.runoff?.line ?? ""} data-keep><option value="">—</option>{(rules?.lines ?? []).map((l) => <option key={l.label} value={l.label}>{l.label}</option>)}</select></div>
-      <div className="field-row"><label htmlFor="sales-runoff-project">Colonne du projet</label><select className="select" id="sales-runoff-project" name="runoffProject" defaultValue={rules?.runoff?.projectColumn ?? ""} data-keep>{options}</select></div>
-      <div className="field-row"><label htmlFor="sales-runoff-schedule">Colonne de l&apos;échéance (rang / total)</label><select className="select" id="sales-runoff-schedule" name="runoffSchedule" defaultValue={rules?.runoff?.scheduleColumn ?? ""} data-keep>{options}</select></div>
-      <div className="field-row"><label htmlFor="sales-runoff-outstanding">Colonne du capital restant dû</label><select className="select" id="sales-runoff-outstanding" name="runoffOutstanding" defaultValue={rules?.runoff?.outstandingColumn ?? ""} data-keep>{options}</select></div>
+      <div className="field-row"><label htmlFor="sales-runoff-project">Colonne du projet</label><select className="select" id="sales-runoff-project" name="runoffProject" defaultValue={col(rules?.runoff?.projectColumn)} data-keep>{options}</select></div>
+      <div className="field-row"><label htmlFor="sales-runoff-schedule">Colonne de l&apos;échéance (rang / total)</label><select className="select" id="sales-runoff-schedule" name="runoffSchedule" defaultValue={col(rules?.runoff?.scheduleColumn)} data-keep>{options}</select></div>
+      <div className="field-row"><label htmlFor="sales-runoff-outstanding">Colonne du capital restant dû</label><select className="select" id="sales-runoff-outstanding" name="runoffOutstanding" defaultValue={col(rules?.runoff?.outstandingColumn)} data-keep>{options}</select></div>
+    </div>
+    <h3>Couleurs des graphiques (facultatif)</h3>
+    <p className="desc">Charte de l&apos;espace pour cet onglet, en #RRGGBB. Laisse vide pour garder les couleurs de Clair. Sans couleur d&apos;année, l&apos;année précédente reste grise.</p>
+    <div className="inline-form" data-testid="sales-rules-colors">
+      <div className="field-row"><label htmlFor="sales-color-series">Séries, dans l&apos;ordre ({MAX_SERIES_COLORS} au plus)</label><input className="input" id="sales-color-series" name="colorSeries" defaultValue={colors?.series.join(", ") ?? ""} placeholder="#RRGGBB, #RRGGBB…" maxLength={80} /></div>
+      <div className="field-row"><label htmlFor="sales-color-up">Hausse</label><input className="input" id="sales-color-up" name="colorUp" defaultValue={colors?.up ?? ""} placeholder="#RRGGBB" maxLength={7} /></div>
+      <div className="field-row"><label htmlFor="sales-color-current">Année en cours</label><input className="input" id="sales-color-current" name="colorCurrent" defaultValue={colors?.current ?? ""} placeholder="#RRGGBB" maxLength={7} /></div>
+      <div className="field-row"><label htmlFor="sales-color-previous">Année précédente</label><input className="input" id="sales-color-previous" name="colorPrevious" defaultValue={colors?.previous ?? ""} placeholder="#RRGGBB" maxLength={7} /></div>
+      <div className="field-row"><label htmlFor="sales-color-down">Baisse</label><input className="input" id="sales-color-down" name="colorDown" defaultValue={colors?.down ?? ""} placeholder="#RRGGBB" maxLength={7} /></div>
     </div>
   </ActionForm>;
 }
@@ -300,8 +353,21 @@ function RulesSummary({ p }: { p: FinanceViewProps }) {
     <li>Volume d&apos;affaires : {rules.volumeColumn ? `colonne « ${rules.volumeColumn} »` : "non suivi"}</li>
     <li>France / export : {rules.geoColumn ? `colonne « ${rules.geoColumn} », France = ${rules.domestic.join(", ")}` : "non suivi"}</li>
     <li>Colonnes équivalentes : {rules.aliases?.length ? rules.aliases.map((a) => `« ${a.from} » lue comme « ${a.to} »`).join(" ; ") : "aucune"}</li>
+    <li>Couleurs des graphiques : {rules.colors ? [rules.colors.series.length ? `séries ${rules.colors.series.join(", ")}` : null, rules.colors.up ? `hausse ${rules.colors.up}` : null, rules.colors.down ? `baisse ${rules.colors.down}` : null, rules.colors.current ? `année en cours ${rules.colors.current}` : null, rules.colors.previous ? `année précédente ${rules.colors.previous}` : null].filter(Boolean).join(" · ") : "charte de Clair"}</li>
     <li>Portefeuille en remboursement : {rules.runoff ? `« ${rules.runoff.line} », projet « ${rules.runoff.projectColumn} », échéance « ${rules.runoff.scheduleColumn} »${rules.runoff.outstandingColumn ? `, capital restant dû « ${rules.runoff.outstandingColumn} »` : ""}` : "non suivi"}</li>
   </ul>;
+}
+
+/** Réglages de l'onglet (correspondances, colonnes, portefeuille, couleurs), hors du tableau de bord. */
+export function RevenueSettings({ p }: { p: FinanceViewProps }) {
+  const r = p.revenue;
+  const rulesDate = r?.rules ? formatDate(r.rules.updatedAt.slice(0, 10)) : null;
+  return <section className="panel finance-section" id="correspondances" data-testid="revenue-settings">
+    <h2>Réglages du chiffre d&apos;affaires</h2>
+    <p className="desc"><a href={`/e/${p.slug}/studio-finance?vue=revenue`}>Retour au tableau de bord</a>{rulesDate ? ` · enregistrés le ${rulesDate}` : ""}</p>
+    {!r?.ledger ? <p className="notice">n.d. — aucun fichier de factures clients appliqué. <a href={`/e/${p.slug}/donnees/sales`}>Déposer les factures dans Données</a>.</p>
+      : p.canAdmin ? <RulesForm p={p} /> : <RulesSummary p={p} />}
+  </section>;
 }
 
 export function RevenueView({ p }: { p: FinanceViewProps }) {
@@ -319,9 +385,10 @@ export function RevenueView({ p }: { p: FinanceViewProps }) {
   const geoShare = rep.geo && rep.geo.export.total.cents !== null && rep.ht.total.cents ? rep.geo.export.total.cents / rep.ht.total.cents : null;
   const top10 = rep.customers.some((c) => c.share === null) ? null : rep.customers.reduce((t, c) => t + (c.share ?? 0), 0);
   const maxShare = Math.max(0, ...rep.customers.map((c) => c.share ?? 0));
-  return <>
-    <p className="desc" data-testid="revenue-source">Factures en vigueur : {(r.ledger.files?.length ?? 0) > 1 ? r.ledger.files!.map((f) => `${f.filename} (${f.invoiceCount} facture(s), ${formatDate(f.firstDate)} → ${formatDate(f.lastDate)})`).join(" + ") : r.ledger.filename} · {r.ledger.invoiceCount} facture(s) du {formatDate(r.ledger.firstDate)} au {formatDate(r.ledger.lastDate)}{r.ledger.appliedAt ? ` · appliqué le ${formatDate(r.ledger.appliedAt.slice(0, 10))}` : ""}. <a href={salesHref}>Voir les factures</a>.<GlossaryLink slug={p.slug} term={VENTES_TERMS.caFacture} /></p>
+  return <div className="revenue-theme" style={themeStyle(r.rules?.value.colors)} data-testid={r.rules?.value.colors ? "revenue-theme-custom" : undefined}>
+    {r.cutAfter ? <p className="notice" data-testid="revenue-cut">Période arrêtée à {formatMonth(r.cutAfter)}, dernier mois couvert par les factures en vigueur : les deux années sont comparées à dates constantes.</p> : null}
     <RevenueBoard p={p} b={{ c: r.comparison ?? null, budget, budgetName: p.selectedBudget?.name ?? null }} />
+    <LaunchesSection p={p} rep={rep} c={r.comparison ?? null} />
 
     {r.rates ? <RatesSection p={p} rates={r.rates} months={months} /> : null}
     {r.runoff ? <RunoffSection p={p} o={r.runoff} /> : null}
@@ -348,6 +415,7 @@ export function RevenueView({ p }: { p: FinanceViewProps }) {
 
     </div>
 
+    {p.source.chosen ? <>
     <section className="panel finance-section">
       <h2>Rapprochement avec la comptabilité<GlossaryLink slug={p.slug} term={VENTES_TERMS.rapprochement} /></h2>
       <p className="desc" data-testid="revenue-accounting-gap">Écart sur la période : <Amount cell={diff(rep.ht.total, accountingTotal)} signed /></p>
@@ -363,8 +431,8 @@ export function RevenueView({ p }: { p: FinanceViewProps }) {
         </table>
       </div>
       </Detail>
-      <p className="desc">Rien n&apos;est fusionné : le CA comptable vient de la source retenue dans Données et des comptes affectés au chiffre d&apos;affaires dans le Modèle.</p>
     </section>
+    </> : null}
 
     <section className="panel finance-section">
       <h2>Dix premiers clients</h2>
@@ -382,10 +450,6 @@ export function RevenueView({ p }: { p: FinanceViewProps }) {
       <p className={r.ledger.anomalyCount ? "notice" : "desc"} data-testid="revenue-anomalies">{r.ledger.anomalyCount ? `${r.ledger.anomalyCount} facture(s) où HT + TVA ≠ TTC : signalées, non corrigées. Le CA retenu reste le montant HT.` : "Aucune facture où HT + TVA ≠ TTC (au centime d'arrondi près)."} <a href={salesHref}>Détail dans Données</a>.</p>
     </section>
 
-    <section className="panel finance-section" id="correspondances">
-      <h2>Correspondances du chiffre d&apos;affaires</h2>
-      {rulesDate ? <p className="desc">Enregistrées le {rulesDate}.</p> : null}
-      {p.canAdmin ? <RulesForm p={p} /> : <RulesSummary p={p} />}
-    </section>
-  </>;
+    <p className="desc revenue-settings-link"><a href={`/e/${p.slug}/studio-finance?vue=revenue&reglages=1`} data-testid="revenue-settings-link">Réglages du chiffre d&apos;affaires</a></p>
+  </div>;
 }
