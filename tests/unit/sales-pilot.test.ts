@@ -186,6 +186,10 @@ describe("top contributeurs", () => {
     const v = buildContributors({ invoices: withSomme, rules: { ...rules, volumeColumn: "somme" }, months: MONTHS, covered: cov, categories: ["credit"], top: 10 })!.rankings![0].rows;
     expect(v.map((x) => [x.customer, x.currentVolumeCents])).toEqual([["A", 1_200_000], ["B", 500_000], ["C", null]]);
     expect(k.rows[0].currentVolumeCents).toBeNull();
+    // Même client écrit autrement en N-1 (casse, accent, espaces) : rapproché, nom de l'année N affiché.
+    const renamed = [...invoices, inv("2026-01-07", "Fondation Élan", 100, "Collect"), inv("2025-01-07", "FONDATION  elan", 80, "Collect")];
+    const e = buildContributors({ invoices: renamed, rules, months: MONTHS, covered: cov, categories: ["credit"], top: 10 })!.rankings![0].rows.find((x) => x.customer === "Fondation Élan")!;
+    expect([e.currentCents, e.previousCents, e.previousRank !== null]).toEqual([10000, 8000, true]);
   });
   it("refuse de comparer si un mois N-1 n'est pas couvert", () => {
     const r = buildContributors({ invoices, rules, months: MONTHS, covered: coveredMonths([{ firstDate: "2026-01-01", lastDate: "2026-02-28" }]), categories: ["credit"], top: 10 });

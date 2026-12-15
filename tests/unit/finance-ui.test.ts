@@ -308,20 +308,32 @@ describe("Studio Finance › Chiffre d'affaires — factures fictives", () => {
     // Mises en service : janvier-février 2026 = 2 dossiers (F-001 prêt, F-003 don) contre 2 en 2025 (P-101, P-103).
     expect(value).toContain('data-testid="revenue-launches-chart"');
     expect(value).toMatch(/data-testid="revenue-launches-total"[\s\S]*?<dd>2<\/dd>/);
-    // Synthèse (direction, lecteur) : mêmes étiquettes et chiffres, courbe N / N-1, objectif et mises en service ; aucun réglage.
+    // Synthèse (direction, lecteur), vue exécutive par défaut : 4 vignettes compactes, lignes N-1 et budget de la période,
+    // saisonnalité et pont côte à côte, barre d'avancement à la place de la jauge ; aucun réglage.
     const synth = html({ view: "revenue", canAdmin: false, canEdit: false, revenue: { ...revenue, tab: "synthese" as const } });
     expect(synth).toContain('data-testid="revenue-synthesis"');
-    expect(synth).toMatch(/data-testid="revenue-kpi-growth"[\s\S]*?class="revenue-trend big"><b class="trend-good">▲ <\/b>\+32,1 %/);
+    expect(synth).toMatch(/data-testid="revenue-kpi-ht"[\s\S]*?<b class="revenue-trend trend-good">▲ \+32,1 %<\/b> vs 2025/);
+    expect(synth).toMatch(/data-kind="previous"><span class="syn-l">2025 sur la période<\/span><span class="syn-v"><b><span[^>]*data-money-exact="700,00/);
+    expect(synth).toContain('data-testid="synthesis-categories"');
     expect(synth).toContain('data-testid="synthesis-seasonality"');
-    expect(synth).toContain('data-testid="synthesis-lines-table"');
+    expect(synth).toContain('data-testid="synthesis-season-mode"');
     expect(synth).toContain('data-testid="synthesis-bridge-chart"');
+    expect(synth).toContain('data-testid="synthesis-budget-bar"');
+    expect(synth).not.toContain('data-testid="synthesis-gauge"');
     // Marges : aucun coût dans les factures, donc n.d. avec la raison, jamais un taux inventé.
     expect(synth).toMatch(/data-testid="synthesis-margin-global"[\s\S]*?n\.d\.[\s\S]*?coûts par activité non chargés/);
-    expect(synth).toContain('data-testid="synthesis-gauge"');
-    expect(synth).toMatch(/data-testid="synthesis-launches-total"[\s\S]*?<dd>2<\/dd>/);
+    expect(synth).toContain('aria-current="page" data-testid="synthesis-part-executive"');
+    expect(synth).not.toContain('data-testid="synthesis-portfolio"');
     expect(synth).toContain('aria-current="page" data-testid="revenue-tab-synthese"');
     expect(synth).not.toContain('data-testid="revenue-settings-link"');
     expect(synth).toContain('data-testid="synthesis-periods"');
+    // Saisonnalité comparée : barres N et N-1 côte à côte.
+    const season = html({ view: "revenue", canAdmin: false, canEdit: false, revenue: { ...revenue, tab: "synthese" as const, seasonMode: "comparatif" as const } });
+    expect(season).toMatch(/href="[^"]*saison=comparatif[^"]*" aria-current="page"/);
+    // Partie « Portefeuille et taux » : mises en service, géographie.
+    const folio = html({ view: "revenue", canAdmin: false, canEdit: false, revenue: { ...revenue, tab: "synthese" as const, synthesisPart: "portefeuille" as const } });
+    expect(folio).toMatch(/data-testid="synthesis-launches-total"[\s\S]*?<dd class="syn-value">2<\/dd>/);
+    expect(folio).not.toContain('data-testid="revenue-kpi-ht"');
     // Charte de l'espace : variables posées sur l'onglet, année en cours / précédente.
     const themed = html({ view: "revenue", revenue: { ...revenue, rules: { ...revenue.rules, value: { ...rules, colors: { series: ["#0000ff"], up: null, down: null, current: "#00aa00", previous: "#ff8800" } } } } });
     expect(themed).toContain('data-testid="revenue-theme-custom"');
