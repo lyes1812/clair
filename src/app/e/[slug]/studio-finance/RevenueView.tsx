@@ -1,14 +1,14 @@
 import type { CSSProperties } from "react";
 import { Money } from "@/components/Money";
 import { GlossaryLink } from "@/components/GlossaryLink";
-import { BarChart, DonutChart, LineChart, RateStrip, WaterfallChart } from "@/components/charts";
+import { BarChart, LineChart, RateStrip, WaterfallChart } from "@/components/charts";
 import { unitFormat } from "@/components/charts/units";
 import { formatDate, formatMonth } from "@/lib/dates";
 import { formatEuros } from "@/lib/money";
 import type { FinanceCell } from "@/lib/finance/types";
 import type { FinanceViewProps } from "@/lib/finance/view-types";
 import { VENTES_TERMS } from "@/lib/glossary/ventes";
-import { ACTIVITIES, MAX_ALIASES, MAX_CONDITIONS, MAX_RULE_LINES, MAX_SERIES_COLORS, REVENUE_CATEGORIES, sameColumn, suggestPilotLine, type ChartColors, type CompareRow, type SalesRules, type RevenueComparison, type RevenueReport, type RevenueRow, type SalesLineRule } from "@/lib/sales/revenue";
+import { ACTIVITIES, MAX_ALIASES, MAX_CONDITIONS, MAX_RULE_LINES, MAX_SERIES_COLORS, REVENUE_CATEGORIES, sameColumn, suggestPilotLine, type ChartColors, type CompareRow, type RevenueComparison, type RevenueReport, type RevenueRow, type SalesLineRule } from "@/lib/sales/revenue";
 import type { RateLine, Runoff } from "@/lib/sales/insights";
 import type { Contributors } from "@/lib/sales/contributors";
 import { ActionForm } from "../studio-rh/hypotheses/ActionForm";
@@ -172,23 +172,8 @@ function RunoffSection({ p, o }: { p: FinanceViewProps; o: Runoff }) {
 const pctText = (share: number | null) => (share === null ? "n.d." : `${share > 0 ? "+" : share < 0 ? "−" : ""}${Math.abs(share * 100).toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`);
 // Couleur sémantique du revenu : vert pour une hausse, corail pour une baisse ; N-1 en gris.
 const trendOf = (r: CompareRow) => (r.gap.cents === null || r.gap.cents === 0 ? undefined : r.gap.cents > 0 ? "trend-good" : "trend-bad");
-const PREVIOUS = "var(--chart-7)";
 const monthList = (ms: string[]) => ms.map(formatMonth).join(", ");
 
-// Jauge en demi-cercle : part de l'objectif atteinte (budget choisi, sinon CA N-1 complet). n.d. sans objectif connu.
-function Gauge({ value, target, testid }: { value: number | null; target: number | null; testid: string }) {
-  const ratio = value !== null && target !== null && target > 0 ? value / target : null;
-  const shown = ratio === null ? 0 : Math.max(0, Math.min(1, ratio));
-  const r = 80, cx = 100, cy = 92;
-  const arc = (t: number) => { const a = Math.PI * (1 - t); return `${cx + r * Math.cos(a)} ${cy - r * Math.sin(a)}`; };
-  return <div className="revenue-gauge" data-testid={testid}>
-    <svg viewBox="0 0 200 108" role="img" aria-label={ratio === null ? "Objectif n.d." : `${(ratio * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} % de l'objectif atteint`}>
-      <path d={`M ${arc(0)} A ${r} ${r} 0 0 1 ${arc(1)}`} fill="none" stroke="var(--line)" strokeWidth="16" strokeLinecap="round" />
-      {ratio !== null && shown > 0 ? <path d={`M ${arc(0)} A ${r} ${r} 0 0 1 ${arc(shown)}`} fill="none" stroke="var(--chart-1)" strokeWidth="16" strokeLinecap="round" /> : null}
-      <text x={cx} y={cy - 8} textAnchor="middle" className="revenue-gauge-value">{ratio === null ? "n.d." : `${(ratio * 100).toLocaleString("fr-FR", { maximumFractionDigits: 0 })} %`}</text>
-    </svg>
-  </div>;
-}
 
 type Board = { c: RevenueComparison | null; budget: FinanceCell | null; budgetName: string | null };
 
@@ -199,104 +184,20 @@ function Trend({ share, big = false }: { share: number | null; big?: boolean }) 
   const arrow = share > 0 ? "▲ " : share < 0 ? "▼ " : "";
   return big ? <span className="revenue-trend big"><b className={cls}>{arrow}</b>{pctText(share)}</span> : <b className={`revenue-trend ${cls ?? ""}`}>{arrow}{pctText(share)}</b>;
 }
-type Group = { key: string; label: string; cur: number; prev: number; share?: number; parts: { label: string; cur: number; share?: number }[] };
-function lineGroups(c: RevenueComparison | null, rules: SalesRules | null): Group[] {
-  if (!c?.lines || !rules?.pilot) return [];
-  const cat = (label: string) => rules.pilot!.lines.find((l) => l.label === label)?.category ?? null;
-  const tot = (rows: CompareRow[]) => {
-    const cur = rows.reduce<number | null>((t, r) => (t === null || r.currentTotal.cents === null ? null : t + r.currentTotal.cents), 0);
-    const prev = rows.reduce<number | null>((t, r) => (t === null || r.previousTotal.cents === null ? null : t + r.previousTotal.cents), 0);
-    return { cur, prev, share: cur !== null && prev ? (cur - prev) / Math.abs(prev) : undefined };
-  };
-  const of = (...ids: string[]) => c.lines!.filter((l) => ids.includes(cat(l.label) ?? ""));
-  const out: Group[] = [];
-  const push = (key: string, label: string, rows: CompareRow[], parts: { label: string; rows: CompareRow[] }[] = []) => {
-    if (!rows.length) return;
-    const t = tot(rows);
-    if (t.cur === null || t.prev === null) return;
-    out.push({ key, label, cur: t.cur, prev: t.prev, share: t.share, parts: parts.filter((x) => x.rows.length).map((x) => { const u = tot(x.rows); return { label: x.label, cur: u.cur ?? 0, share: u.share }; }) });
-  };
-  push("credit", "CA Crédit", of("credit", "gestion"), [{ label: "mises en service", rows: of("credit") }, { label: "frais de gestion", rows: of("gestion") }]);
-  push("dons", "CA Dons", of("dons"));
-  for (const l of of("divers")) push(`line-${l.key}`, `CA ${l.label}`, [l]);
-  push("partenariats", "CA Partenariats", of("partenariats"));
-  push("transactions", "CA Transactions", of("transactions"));
-  return out;
-}
 
-// Deux rangées d'étiquettes : CA HT, croissance, écart au budget, volume ; puis une étiquette par activité (Crédit, Dons, Divers…).
-function KpiRows({ p }: { p: FinanceViewProps }) {
-  const r = p.revenue!;
-  const rep = r.report!;
-  const c = r.comparison ?? null;
-  const months = rep.months;
-  const pb = r.pilot && !("reason" in r.pilot.budget) ? r.pilot.budget : null;
-  const groups = lineGroups(c, r.rules?.value ?? null);
-  return <>
-    <dl className="facts ms-tiles four finance-kpis revenue-kpis-plain" data-testid="revenue-kpis">
-      <Tile testid="revenue-kpi-ht" label="CA facturé HT" value={<Amount cell={rep.ht.total} />} nd={rep.ht.total.cents === null} sparkline={months.map((m) => rep.ht.months[m].cents)}
-        compare={<span className="tile-foot">{c ? <><Trend share={c.total.gapShare} /> vs {c.previousYear} (<Amount cell={c.total.previousTotal} />)</> : null}</span>} />
-      <Tile testid="revenue-kpi-growth" label={c ? `Croissance vs ${c.previousYear}` : "Croissance vs N-1"} value={c ? <Trend share={c.total.gapShare} big /> : "n.d."} nd={!c || c.total.gapShare === null} ndLong
-        compare={<span className="tile-foot">{c ? <>écart <Amount cell={c.total.gap} signed /></> : null}</span>} />
-      <Tile testid="revenue-kpi-budget" label="Écart au budget" value={pb ? <Amount cell={pb.gap} signed /> : "n.d."} nd={!pb || pb.gap.cents === null} ndLong
-        compare={<span className="tile-foot">{pb ? <><Trend share={pb.gapShare} /> · budget <Amount cell={pb.total} /></> : r.pilot && "reason" in r.pilot.budget ? r.pilot.budget.reason : null}</span>} />
-      <Tile testid="revenue-kpi-volume" label="Volume d'affaires" value={rep.volume ? <Amount cell={rep.volume.total.total} /> : "n.d."} nd={!rep.volume || rep.volume.total.total.cents === null} ndLong
-        sparkline={rep.volume ? months.map((m) => rep.volume!.total.months[m].cents) : undefined}
-        compare={<span className="tile-foot">{c?.volume ? <><Trend share={c.volume.gapShare} /> vs {c.previousYear} (<Amount cell={c.volume.previousTotal} />)</> : null}</span>} />
-    </dl>
-    {groups.length ? <dl className="facts ms-tiles finance-kpis revenue-kpis-plain revenue-kpis-lines" data-testid="revenue-kpis-lines">
-      {groups.map((g) => <Tile key={g.key} testid={`revenue-kpi-${g.key}`} label={g.label} value={euros(g.cur)}
-        compare={<span className="tile-foot">{g.share !== undefined ? <><Trend share={g.share} /> vs {c!.previousYear} ({euros(g.prev)})</> : null}
-          {g.parts.map((x) => <span key={x.label} className="revenue-kpi-part">dont {x.label} {euros(x.cur)}{x.share !== undefined ? <> · <Trend share={x.share} /></> : null}</span>)}</span>} />)}
-    </dl> : null}
-  </>;
-}
 
-// Tableau de bord du chiffre d'affaires (en-tête KPI, courbe centrale N / N-1, jauge et anneau, tableau et barres empilées).
+// Analyses détaillées : tableaux par ligne d'activité N / N-1 et barres empilées (la vue d'ensemble est dans la Synthèse).
 // Mêmes mois des deux années, mêmes correspondances ; un mois qu'aucun fichier ne couvre est n.d.
 function RevenueBoard({ p, b }: { p: FinanceViewProps; b: Board }) {
   const r = p.revenue!;
   const rep = r.report!;
   const c = b.c;
   const months = rep.months;
-  const shortMonths = months.map((m) => formatMonth(m).split(" ")[0]);
   const abbr = months.map((m) => MONTH_ABBR[Number(m.slice(5, 7)) - 1]);
   const lines = rep.lines ? [...rep.lines, ...(rep.unclassified && rep.unclassified.count ? [rep.unclassified] : [])] : null;
-  const pb = r.pilot && !("reason" in r.pilot.budget) ? r.pilot.budget : null;
-  // Objectif de la jauge : budget choisi (ligne Chiffre d'affaires du budget sur la période), sinon CA N-1 complet.
-  const target = pb ? { label: "budget", cell: pb.total } : b.budget ? { label: `budget « ${b.budgetName} »`, cell: b.budget } : c ? { label: `CA ${c.previousYear} complet`, cell: c.total.previousFullYear } : null;
-  const bridge = c && c.lines && c.total.previousTotal.cents !== null && c.total.currentTotal.cents !== null && c.lines.every((l) => l.gap.cents !== null)
-    ? { start: c.total.previousTotal.cents, end: c.total.currentTotal.cents, steps: c.lines.filter((l) => l.gap.cents !== 0).map((l) => ({ label: l.label, value: l.gap.cents! })) } : null;
-  const cumul = (cells: Record<string, FinanceCell>) => { let t: number | null = 0; return months.map((m) => (t = t === null || cells[m].cents === null ? null : t + cells[m].cents!)); };
   const prevLabel = c ? `${c.previousYear} (mêmes mois)` : "N-1";
   return <>
-    <KpiRows p={p} />
     {c && c.uncovered.previous.length ? <p className="notice" data-testid="revenue-compare-uncovered">n.d. — aucun fichier de factures {c.previousYear} en vigueur pour {monthList(c.uncovered.previous)}. <a href={`/e/${p.slug}/donnees/sales`}>Déposer les factures {c.previousYear}</a>.</p> : null}
-
-    <div className="revenue-board">
-      <section className="panel finance-section" data-testid="revenue-compare">
-        <h2>{c ? `Chiffre d'affaires HT ${c.year} et ${c.previousYear}` : "Chiffre d'affaires HT par mois"}<GlossaryLink slug={p.slug} term={VENTES_TERMS.comparaison} /></h2>
-        <LineChart testid="revenue-compare-chart" label={`Chiffre d'affaires HT par mois${c ? `, ${c.year} et ${c.previousYear}` : ""}`} categories={abbr} categoryTitles={months.map(formatMonth)} unit="eur" zero height={220}
-          series={[
-            ...(c ? [{ key: "previous", name: String(c.previousYear), dashed: true, color: PREVIOUS, values: months.map((m) => c.total.previous[m].cents), reasons: months.map((m) => c.total.previous[m].reason) }] : []),
-            { key: "current", name: c ? String(c.year) : "CA HT", area: true, color: "var(--chart-1)", values: months.map((m) => rep.ht.months[m].cents), reasons: months.map((m) => rep.ht.months[m].reason) },
-          ]} />
-        {c ? <Detail label="CA cumulé depuis le début de la période">
-          <LineChart testid="revenue-compare-cumul" label={`Chiffre d'affaires HT cumulé, ${c.year} et ${c.previousYear}`} categories={shortMonths} categoryTitles={months.map(formatMonth)} unit="eur" zero
-            series={[
-              { key: "previous", name: String(c.previousYear), dashed: true, color: PREVIOUS, values: cumul(c.total.previous), reasons: months.map((m) => c.total.previous[m].reason) },
-              { key: "current", name: String(c.year), area: true, color: "var(--chart-1)", values: cumul(c.total.current), reasons: months.map((m) => c.total.current[m].reason) },
-            ]} height={200} />
-        </Detail> : null}
-      </section>
-      <section className="panel finance-section revenue-side">
-        <h2>Objectif</h2>
-        <Gauge testid="revenue-gauge" value={rep.ht.total.cents} target={target?.cell.cents ?? null} />
-        <p className="desc revenue-gauge-foot" data-testid="revenue-gauge-foot">{target ? (target.cell.cents === null ? <>n.d. — {target.label} : {target.cell.reason}</> : <><Amount cell={rep.ht.total} /> sur <Amount cell={target.cell} /> ({target.label})</>) : "n.d. — aucun budget choisi et aucune année précédente."}</p>
-        {lines ? <DonutChart testid="revenue-lines-donut" title="Répartition par ligne d'activité" label="Répartition du chiffre d'affaires HT par ligne d'activité" unit="eur" centerLabel="CA HT"
-          parts={lines.map((l, i) => ({ key: l.key, name: l.label, value: l.total.cents !== null && l.total.cents < 0 ? null : l.total.cents, reason: l.total.cents !== null && l.total.cents < 0 ? "montant négatif (avoirs)" : l.total.reason, color: `var(--chart-${[1, 3, 4, 6, 2, 8][i % 6]})` }))} /> : null}
-      </section>
-    </div>
 
     <div className="revenue-duo">
       <section className="panel finance-section">
@@ -330,12 +231,6 @@ function RevenueBoard({ p, b }: { p: FinanceViewProps; b: Board }) {
       </section>
     </div>
 
-    {c ? <section className="panel finance-section" data-testid="revenue-compare-bridge-section">
-      <h2>Du CA {c.previousYear} au CA {c.year}, ligne par ligne</h2>
-      {bridge ? <WaterfallChart testid="revenue-compare-bridge" label={`Passage du chiffre d'affaires HT ${c.previousYear} au chiffre d'affaires HT ${c.year} par ligne d'activité`} trend="gain"
-        startLabel={`CA ${c.previousYear}`} endLabel={`CA ${c.year}`} start={bridge.start} end={bridge.end} steps={bridge.steps} unit="eur" />
-        : <p className="notice" data-testid="revenue-compare-bridge-nd">n.d. — pont {c.previousYear} → {c.year} incalculable : {c.lines ? "un montant de la période est n.d." : "aucune correspondance de lignes d'activité."}</p>}
-    </section> : null}
   </>;
 }
 
@@ -498,15 +393,12 @@ export function RevenueView({ p }: { p: FinanceViewProps }) {
   if (!r || !r.ledger || !r.report) return <section className="panel finance-section"><h2>Chiffre d&apos;affaires facturé</h2><p className="notice" data-testid="revenue-nd">n.d. — aucun fichier de factures clients appliqué. <a href={salesHref}>Déposer les factures dans Données</a>.</p></section>;
   const rep = r.report;
   const months = rep.months;
-  const shortMonths = months.map((m) => formatMonth(m).split(" ")[0]);
   const accounting = (m: string): FinanceCell => p.actuals.months.find((x) => x.month === m)?.cells.revenue ?? nd("Mois absent de la lecture comptable.");
   const accountingTotal = sum(months.map(accounting));
   const rulesDate = r.rules ? formatDate(r.rules.updatedAt.slice(0, 10)) : null;
   // Objectif : ligne Chiffre d'affaires du budget choisi, sur les mois affichés (n.d. si un mois manque).
   const budget = p.selectedBudget && p.budgetMonths ? sum(months.map((m) => p.budgetMonths!.find((x) => x.month === m)?.cells.revenue ?? nd(`Mois absent du budget (${formatMonth(m)}).`))) : null;
   const geoShare = rep.geo && rep.geo.export.total.cents !== null && rep.ht.total.cents ? rep.geo.export.total.cents / rep.ht.total.cents : null;
-  const top10 = rep.customers.some((c) => c.share === null) ? null : rep.customers.reduce((t, c) => t + (c.share ?? 0), 0);
-  const maxShare = Math.max(0, ...rep.customers.map((c) => c.share ?? 0));
   return <div className="revenue-theme" style={themeStyle(r.rules?.value.colors)} data-testid={r.rules?.value.colors ? "revenue-theme-custom" : undefined}>
     <RevenueBoard p={p} b={{ c: r.comparison ?? null, budget, budgetName: p.selectedBudget?.name ?? null }} />
     <LaunchesSection p={p} rep={rep} c={r.comparison ?? null} />
@@ -555,17 +447,6 @@ export function RevenueView({ p }: { p: FinanceViewProps }) {
       </Detail>
     </section>
     </> : null}
-
-    <section className="panel finance-section">
-      <h2>Dix premiers clients</h2>
-      {rep.customers.length ? <>
-      <p className="revenue-big" data-testid="revenue-top10">{top10 === null ? "n.d." : `${(top10 * 100).toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`}<span>du CA facturé par les {rep.customers.length} premiers clients</span></p>
-      <ol className="rank-bars" data-testid="revenue-customers-bars">{rep.customers.map((c) => <li key={c.customer}><span className="rank-name">{c.customer}</span><span className="rank-track" aria-hidden="true"><i style={{ width: `${c.share === null || !maxShare ? 0 : (c.share / maxShare) * 100}%` }} /></span><b>{c.share === null ? "n.d." : `${(c.share * 100).toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`}</b><Amount cell={c.total} /></li>)}</ol>
-      <Detail label="Tableau"><div className="table-wrap"><table className="data-table" data-testid="revenue-customers">
-        <thead><tr><th scope="col">Client</th><th scope="col" className="num">Factures</th><th scope="col" className="num">CA HT</th><th scope="col" className="num">Part</th></tr></thead>
-        <tbody>{rep.customers.map((c) => <tr key={c.customer}><th scope="row">{c.customer}</th><td className="num">{c.count}</td><td className="num"><Amount cell={c.total} /></td><td className="num">{c.share === null ? "n.d." : `${(c.share * 100).toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`}</td></tr>)}</tbody>
-      </table></div></Detail></> : <p className="desc">Aucune facture sur la période.</p>}
-    </section>
 
     <section className="panel finance-section">
       <h2>Contrôles du fichier</h2>

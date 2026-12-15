@@ -19,6 +19,11 @@ const ADMIN_PATHS = new Set([
   "/organization/remove-member",
 ]);
 
+export function sessionDays(value: string | undefined): number {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 1 && n <= 90 ? n : 7;
+}
+
 export const auth = betterAuth({
   appName: "Clair",
   database: drizzleAdapter(db, { provider: "pg", schema }),
@@ -28,7 +33,8 @@ export const auth = betterAuth({
     autoSignIn: true,
   },
   session: {
-    expiresIn: 60 * 60 * 24 * 7,
+    // Durée de session en jours (CLAIR_SESSION_DAYS, 1 à 90 ; 7 par défaut). La session se prolonge à chaque visite quotidienne.
+    expiresIn: 60 * 60 * 24 * sessionDays(process.env.CLAIR_SESSION_DAYS),
     updateAge: 60 * 60 * 24,
   },
   advanced: {
