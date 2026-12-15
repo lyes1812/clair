@@ -479,6 +479,7 @@ export type CompareRow = {
   /** Exercice N-1 complet (douze mois), pour mémoire. */
   previousFullYear: FinanceCell;
 };
+export type LaunchLine = { label: string; current: Record<string, number | null>; previous: Record<string, number | null>; currentTotal: number | null; previousTotal: number | null; volume: CompareRow | null };
 export type RevenueComparison = {
   year: number;
   previousYear: number;
@@ -489,7 +490,9 @@ export type RevenueComparison = {
   /** Clients distincts facturés sur les mêmes mois ; null si un mois de la période n'est couvert par aucun fichier. */
   customers: { current: number | null; previous: number | null };
   /** Dossiers mis en service par mois, N et N-1 (null : mois non couvert) ; null si aucune ligne n'est comptée dans le volume. */
-  launches: { current: Record<string, number | null>; previous: Record<string, number | null>; currentTotal: number | null; previousTotal: number | null } | null;
+  launches: { current: Record<string, number | null>; previous: Record<string, number | null>; currentTotal: number | null; previousTotal: number | null;
+    /** Par ligne comptée dans le volume (ex. crédit, dons) : dossiers N et N-1 par mois, et volume collecté (null : volume non suivi). */
+    lines?: LaunchLine[] } | null;
   /** Mois de la période sans fichier en vigueur, N puis N-1. */
   uncovered: { current: string[]; previous: string[]; previousFullYear: string[] };
 };
@@ -539,7 +542,15 @@ export function compareRevenue(invoices: SalesInvoice[], rules: SalesRules | nul
       const current = Object.fromEntries(months.map((m) => [m, covered.has(m) ? cur.launches!.byMonth[m] : null]));
       const previous = Object.fromEntries(months.map((m) => { const pm = shiftYear(m, -1); return [m, covered.has(pm) ? prev.launches!.byMonth[pm] : null]; }));
       const total = (r: Record<string, number | null>) => (Object.values(r).some((v) => v === null) ? null : Object.values(r).reduce<number>((t, v) => t + v!, 0));
-      return { current, previous, currentTotal: total(current), previousTotal: total(previous) };
+      const count = (_rep: RevenueReport, label: string, m: string) => invoices.filter((inv) => inv.date.startsWith(m) && classify(inv, rules!) === label).length;
+      const lines: LaunchLine[] = cur.launches!.lines.map((l) => {
+        const lc = Object.fromEntries(months.map((m) => [m, covered.has(m) ? count(cur, l.label, m) : null]));
+        const lp = Object.fromEntries(months.map((m) => { const pm = shiftYear(m, -1); return [m, covered.has(pm) ? count(prev, l.label, pm) : null]; }));
+        const vc = cur.volume?.rows.find((r) => r.label === l.label);
+        const vp = prev.volume?.rows.find((r) => r.label === l.label);
+        return { label: l.label, current: lc, previous: lp, currentTotal: total(lc), previousTotal: total(lp), volume: cur.volume && prev.volume ? row(`volume-${l.label}`, l.label, vc, vp, "Volume non suivi") : null };
+      });
+      return { current, previous, currentTotal: total(current), previousTotal: total(previous), lines };
     })() : null,
     uncovered: { current: months.filter((m) => !covered.has(m)), previous: previousMonths.filter((m) => !covered.has(m)), previousFullYear: fullPrevious.filter((m) => !covered.has(m)) },
   };

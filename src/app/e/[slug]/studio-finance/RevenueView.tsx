@@ -92,6 +92,24 @@ function LaunchesSection({ p, rep, c }: { p: FinanceViewProps; rep: RevenueRepor
         compare={<span className="tile-foot">{share === null ? "évolution n.d." : pctText(share)}</span>} />
     </dl>
     <BarChart testid="revenue-launches-chart" title="Mises en service par mois" label="Dossiers mis en service par mois, année en cours et année précédente" categories={shortMonths} categoryTitles={months.map(formatMonth)} unit="nombre" series={series} />
+    {cl?.lines && c ? <div className="revenue-launch-lines" data-testid="revenue-launches-lines">{cl.lines.map((ln) => {
+      const diff = (a: number | null, b: number | null) => (a === null || b === null ? null : a - b);
+      const signed = (v: number | null) => (v === null ? "n.d." : `${v > 0 ? "+" : ""}${v}`);
+      const cls = (v: number | null) => (v === null || v === 0 ? undefined : v > 0 ? "trend-good" : "trend-bad");
+      const g = diff(ln.currentTotal, ln.previousTotal);
+      return <div key={ln.label}>
+        <h3>{ln.label} : dossiers mis en service {c.year} et {c.previousYear}</h3>
+        <div className="table-wrap scroll" tabIndex={0} role="region" aria-label={`Dossiers mis en service ${ln.label}, ${c.year} et ${c.previousYear}`}>
+          <table className="data-table sticky sticky-first finance-table" data-testid={`revenue-launches-table-${ln.label}`}>
+            <thead><tr><th scope="col">Mois</th><th scope="col" className="num">{c.year}</th><th scope="col" className="num">{c.previousYear}</th><th scope="col" className="num">Écart</th>{ln.volume ? <><th scope="col" className="num">Volume {c.year}</th><th scope="col" className="num">Volume {c.previousYear}</th></> : null}</tr></thead>
+            <tbody>
+              {months.map((m) => { const d = diff(ln.current[m], ln.previous[m]); return <tr key={m}><th scope="row">{formatMonth(m).split(" ")[0]}</th><td className="num">{ln.current[m] ?? "n.d."}</td><td className="num">{ln.previous[m] ?? "n.d."}</td><td className={`num ${cls(d) ?? ""}`}>{signed(d)}</td>{ln.volume ? <><td className="num"><Amount cell={ln.volume.current[m]} /></td><td className="num"><Amount cell={ln.volume.previous[m]} /></td></> : null}</tr>; })}
+              <tr className="finance-result"><th scope="row">Total</th><td className="num">{ln.currentTotal ?? "n.d."}</td><td className="num">{ln.previousTotal ?? "n.d."}</td><td className={`num ${cls(g) ?? ""}`}>{signed(g)}{g !== null && ln.previousTotal ? ` (${pctText(g / ln.previousTotal)})` : ""}</td>{ln.volume ? <><td className="num"><Amount cell={ln.volume.currentTotal} /></td><td className="num"><Amount cell={ln.volume.previousTotal} /></td></> : null}</tr>
+            </tbody>
+          </table>
+        </div>
+      </div>;
+    })}</div> : null}
   </section>;
 }
 

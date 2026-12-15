@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseSalesFile } from "@/lib/sales/parser";
-import { coveredMonths, parseSalesRules, salesRulesFromForm, suggestPilotLine, type SalesRules } from "@/lib/sales/revenue";
+import { compareRevenue, coveredMonths, parseSalesRules, salesRulesFromForm, suggestPilotLine, type SalesRules } from "@/lib/sales/revenue";
 import { buildPilot, parseActivity } from "@/lib/sales/pilot";
 import type { Runoff } from "@/lib/sales/insights";
 import { SALES_RULES, priorXlsx, salesCsv } from "@/lib/sales/fixture";
@@ -135,5 +135,19 @@ describe("réglages du tableau de bord", () => {
     expect(parseActivity("credit")).toBe("credit");
     expect(parseActivity("x")).toBe("all");
     expect(parseActivity(undefined)).toBe("all");
+  });
+});
+
+describe("mises en service par ligne, N et N-1", () => {
+  // Janvier-février : crédit 2026 = F-001 (janv.) contre 2025 = P-101 (janv.) ; dons 2026 = F-003 (févr.) contre 2025 = P-103 (févr.).
+  // Volumes : crédit 10 000 contre 8 000 ; dons 2 000 contre 1 000.
+  it("compte les dossiers et le volume de chaque ligne, mois par mois", async () => {
+    const c = compareRevenue(await load(), PILOT, MONTHS, covered)!;
+    const [credit, dons] = c.launches!.lines!;
+    expect(credit).toMatchObject({ label: "Crédit frais de services", current: { "2026-01": 1, "2026-02": 0 }, previous: { "2026-01": 1, "2026-02": 0 }, currentTotal: 1, previousTotal: 1 });
+    expect(dons).toMatchObject({ label: "Dons", current: { "2026-01": 0, "2026-02": 1 }, previous: { "2026-01": 0, "2026-02": 1 } });
+    expect(credit.volume!.currentTotal.cents).toBe(1_000_000);
+    expect(credit.volume!.previousTotal.cents).toBe(800_000);
+    expect(dons.volume!.previousTotal.cents).toBe(100_000);
   });
 });

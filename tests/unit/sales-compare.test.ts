@@ -120,7 +120,7 @@ describe("comparaison N / N-1", () => {
     const r = buildRevenue(invoices, RULES, ["2026-01", "2026-02"]);
     expect(r.launches).toEqual({ lines: [{ label: "Crédit frais de services", total: 1 }, { label: "Dons", total: 1 }], total: 2, byMonth: { "2026-01": 1, "2026-02": 1 } });
     const c = compareRevenue(invoices, RULES, ["2026-01", "2026-02"], covered)!;
-    expect(c.launches).toEqual({ current: { "2026-01": 1, "2026-02": 1 }, previous: { "2026-01": 1, "2026-02": 1 }, currentTotal: 2, previousTotal: 2 });
+    expect(c.launches).toMatchObject({ current: { "2026-01": 1, "2026-02": 1 }, previous: { "2026-01": 1, "2026-02": 1 }, currentTotal: 2, previousTotal: 2 });
     const mar = compareRevenue(invoices, RULES, ["2026-01", "2026-02", "2026-03"], covered)!;
     expect(mar.launches!.current["2026-03"]).toBeNull();
     expect(mar.launches!.previous["2026-03"]).toBe(1);
