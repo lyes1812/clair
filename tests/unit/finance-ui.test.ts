@@ -287,8 +287,14 @@ describe("Studio Finance › Chiffre d'affaires — factures fictives", () => {
     expect(compare).toContain("+32,1 %");
     expect(compare).toContain("n.d.");
     expect(value).toContain('data-testid="revenue-compare-chart"');
+    // Pont 700,00 → 925,00 : la somme des écarts par ligne (+200 +80 +5 +40 −100) vaut l'écart total ; cumul N et N-1.
+    expect(value).toContain('data-testid="revenue-compare-bridge"');
+    expect(value).toContain('data-testid="revenue-compare-cumul"');
     expect(value).toContain("ventes-2025.xlsx (4 facture(s)");
     expect(value).toMatch(/name="alias-0-from"[^>]*data-keep/);
     expect(html({ view: "revenue", revenue, canAdmin: false })).toContain("« Encours de projet » lue comme « somme »");
+    // Sans lignes d'activité, le pont est n.d. avec sa raison.
+    const noLines = html({ view: "revenue", revenue: { ...revenue, comparison: { ...revenue.comparison!, lines: null } } });
+    expect(noLines).toContain('data-testid="revenue-compare-bridge-nd"');
   });
 });
