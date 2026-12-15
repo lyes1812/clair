@@ -30,6 +30,8 @@ export type SalesRules = {
   /** Tableau de bord de pilotage : catégorie de revenu et activité de chaque ligne, et moment de facturation des collectes.
    *  Absent : non paramétré (tout le CA est « Non ventilé », aucune activité rattachée, déblocages n.d.). */
   pilot?: PilotRules;
+  /** Budget de CA mensuel par catégorie de revenu (tableau de bord), en centimes ; absent : budget du Studio Finance. */
+  budget?: RevenueBudget;
 };
 /** Catégories de revenu du tableau de bord ; une ligne sans catégorie reste « Non ventilé ». */
 export const REVENUE_CATEGORIES = [
@@ -63,6 +65,25 @@ export function suggestPilotLine(label: string): PilotLine {
   if (/penalit|divers/.test(k)) return { label, category: "divers", activity: null };
   return { label, category: null, activity: null };
 }
+/** Budget de CA : 12 montants mensuels par catégorie budgétée, pour une année. Une catégorie absente n'est pas budgétée. */
+export type RevenueBudget = { year: number; categories: Partial<Record<RevenueCategory, Record<string, number>>> };
+const BUDGET_MAX_CENTS = 1_000_000_000_00;
+/** Douze montants séparés par « ; », une tabulation ou un retour à la ligne (copie d'une ligne Excel) ; virgule ou point décimal,
+ *  espaces de milliers admis. unit = 1000 pour des k€. Renvoie les centimes, ou un message d'erreur. */
+export function parseBudgetRow(raw: string, unit: 1 | 1000): number[] | string {
+  const parts = raw.split(/[;\t\n]+/).map((x) => x.replace(/[\s\u00a0\u202f€]/g, "")).filter(Boolean);
+  if (parts.length !== 12) return `${parts.length} montant(s) lu(s), 12 attendus (un par mois).`;
+  const out: number[] = [];
+  for (const p of parts) {
+    const t = p.includes(",") ? p.replace(/\./g, "").replace(",", ".") : p;
+    if (!/^-?\d+(\.\d+)?$/.test(t)) return `« ${p.slice(0, 20)} » n'est pas un montant.`;
+    const cents = Math.round(Number(t) * unit * 100);
+    if (!Number.isSafeInteger(cents) || Math.abs(cents) > BUDGET_MAX_CENTS) return `« ${p.slice(0, 20)} » est hors limites.`;
+    out.push(cents);
+  }
+  return out;
+}
+
 /** Séries dans l'ordre (#RRGGBB), puis couleurs de hausse et de baisse ; null = couleur de Clair gardée. */
 export type ChartColors = { series: string[]; up: string | null; down: string | null; current?: string | null; previous?: string | null };
 export const MAX_SERIES_COLORS = 6;
@@ -170,7 +191,21 @@ export function parseSalesRules(value: unknown): SalesRules | null {
     }
     pilot = { lines: pl, releasedAtInvoice: pr.releasedAtInvoice };
   }
-  return { version: 1, lines, volumeColumn: col(v.volumeColumn), geoColumn: col(v.geoColumn), domestic, runoff, ...(aliases.length ? { aliases } : {}), ...(colors ? { colors } : {}), ...(pilot ? { pilot } : {}) };
+  // Champ ajouté après coup : absent = budget du Studio Finance ; présent, douze mois en centimes entiers par catégorie budgétée.
+  let budget: RevenueBudget | null = null;
+  if (v.budget !== undefined) {
+    const b = v.budget as Record<string, unknown> | null;
+    if (!b || typeof b !== "object" || typeof b.year !== "number" || !Number.isInteger(b.year) || b.year < 2000 || b.year > 2100 || !b.categories || typeof b.categories !== "object") return null;
+    const cats: RevenueBudget["categories"] = {};
+    for (const [k, m] of Object.entries(b.categories as Record<string, unknown>)) {
+      if (!isCategory(k) || !m || typeof m !== "object") return null;
+      const entries = Object.entries(m as Record<string, unknown>);
+      if (entries.length !== 12 || entries.some(([month, c]) => !month.startsWith(`${b.year}-`) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || typeof c !== "number" || !Number.isSafeInteger(c))) return null;
+      cats[k as RevenueCategory] = Object.fromEntries(entries) as Record<string, number>;
+    }
+    budget = { year: b.year, categories: cats };
+  }
+  return { version: 1, lines, volumeColumn: col(v.volumeColumn), geoColumn: col(v.geoColumn), domestic, runoff, ...(aliases.length ? { aliases } : {}), ...(colors ? { colors } : {}), ...(pilot ? { pilot } : {}), ...(budget ? { budget } : {}) };
 }
 
 // Les intitulés de colonnes et les valeurs se comparent sans tenir compte des majuscules, des accents ni de la ponctuation
@@ -443,7 +478,23 @@ export function salesRulesFromForm(form: FormData, columns: string[]): SalesRule
   }
   const releasedAtInvoice = form.get("releasedAtInvoice") === "on";
   const pilot = pilotLines.some((l) => l.category || l.activity) || releasedAtInvoice ? { lines: pilotLines, releasedAtInvoice } : null;
-  return { version: 1, lines, volumeColumn, geoColumn, domestic: geoColumn ? domestic : [], runoff, ...(aliases.length ? { aliases } : {}), ...(colors ? { colors } : {}), ...(pilot ? { pilot } : {}) };
+  // Budget de CA par catégorie : une ligne collée par catégorie (12 mois), en euros ou en k€.
+  let budget: RevenueBudget | null = null;
+  const unit = str("budgetUnit") === "k" ? 1000 : 1;
+  const cats: RevenueBudget["categories"] = {};
+  for (const c of REVENUE_CATEGORIES) {
+    const raw = str(`budget-${c.id}`);
+    if (!raw) continue;
+    const r = parseBudgetRow(raw, unit);
+    if (typeof r === "string") throw new SalesRulesError(`Budget ${c.label} : ${r}`);
+    cats[c.id] = Object.fromEntries(r.map((cents, i) => [`${str("budgetYear")}-${String(i + 1).padStart(2, "0")}`, cents]));
+  }
+  if (Object.keys(cats).length) {
+    const year = Number(str("budgetYear"));
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new SalesRulesError("Budget : année invalide.");
+    budget = { year, categories: cats };
+  }
+  return { version: 1, lines, volumeColumn, geoColumn, domestic: geoColumn ? domestic : [], runoff, ...(aliases.length ? { aliases } : {}), ...(colors ? { colors } : {}), ...(pilot ? { pilot } : {}), ...(budget ? { budget } : {}) };
 }
 
 // ——— Comparaison avec l'exercice précédent (N / N-1) ———

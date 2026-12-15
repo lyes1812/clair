@@ -338,7 +338,7 @@ describe("Studio Finance › Chiffre d'affaires — tableau de bord de pilotage 
     expect(value).toMatch(/data-testid="pilot-ca"[\s\S]*?data-money-cents="92500"/);
     expect(value).toMatch(/data-testid="pilot-released"[\s\S]*?data-money-cents="1200000"/);
     expect(table(value, "pilot-categories-table")).toContain("réconcilié");
-    expect(value).toMatch(/data-testid="pilot-budget"[\s\S]*?Aucun budget choisi/);
+    expect(value).toMatch(/data-testid="pilot-budget"[\s\S]*?Aucun budget : saisis le budget de CA par catégorie/);
     // Sans fichier et sans démo : n.d. avec le lien vers la démo.
     expect(html({ view: "revenue", revenue: base })).toContain('data-testid="pilot-demo-link"');
     // Réglages : catégorie et activité proposées d'après le libellé, tant que rien n'est enregistré.

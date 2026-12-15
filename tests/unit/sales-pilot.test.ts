@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseSalesFile } from "@/lib/sales/parser";
-import { compareRevenue, coveredMonths, parseSalesRules, salesRulesFromForm, suggestPilotLine, type SalesRules } from "@/lib/sales/revenue";
+import { compareRevenue, coveredMonths, parseBudgetRow, parseSalesRules, salesRulesFromForm, suggestPilotLine, type SalesRules } from "@/lib/sales/revenue";
 import { buildPilot, parseActivity } from "@/lib/sales/pilot";
 import { buildContributors } from "@/lib/sales/contributors";
 import type { Runoff } from "@/lib/sales/insights";
@@ -185,5 +185,32 @@ describe("top contributeurs", () => {
   it("refuse de comparer si un mois N-1 n'est pas couvert", () => {
     const r = buildContributors({ invoices, rules, months: MONTHS, covered: coveredMonths([{ firstDate: "2026-01-01", lastDate: "2026-02-28" }]), categories: ["credit"], top: 10 });
     expect(r!.rankings).toBeNull();
+  });
+});
+
+// Budget par catégorie, cas écrit à la main sur le fixture (janvier-février 2026, CA total 925 €) :
+//   Crédit 300 + 300, Gestion 10 + 10, Dons 50 + 50 (en euros) → budget total 720, écart 925 − 720 = +205 (+28,47 %).
+//   Filtre crédit : budget Crédit + Gestion = 620 ; CA crédit 825 → écart +205. Filtre dons : budget 100.
+describe("budget de CA par catégorie", () => {
+  const months = (v: number) => Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`2026-${String(i + 1).padStart(2, "0")}`, v * 100]));
+  const rules: SalesRules = { ...PILOT, budget: { year: 2026, categories: { credit: months(300), gestion: months(10), dons: months(50) } } };
+  it("compare le CA au budget des catégories, et par activité", async () => {
+    const invoices = await load();
+    const all = buildPilot({ ...base, invoices, rules, activity: "all" });
+    expect(all!.budget).toMatchObject({ total: { cents: 72_000 }, gap: { cents: 20_500 }, categories: ["credit", "gestion", "dons"] });
+    const credit = buildPilot({ ...base, invoices, rules, activity: "credit" });
+    expect(credit!.budget).toMatchObject({ total: { cents: 62_000 }, gap: { cents: 20_500 }, categories: ["credit", "gestion"] });
+    expect(buildPilot({ ...base, invoices, rules, activity: "dons" })!.budget).toMatchObject({ total: { cents: 10_000 } });
+  });
+  it("lit une ligne collée d'Excel, en euros ou en k€", () => {
+    expect(parseBudgetRow("164,6\t198,28\t284,56\t236,8\t218,97\t289,97\t231,93\t182,66\t211,43\t321,24\t366,99\t306,34", 1000)).toEqual([16_460_000, 19_828_000, 28_456_000, 23_680_000, 21_897_000, 28_997_000, 23_193_000, 18_266_000, 21_143_000, 32_124_000, 36_699_000, 30_634_000]);
+    expect(parseBudgetRow("1 000,50 ; 2.5 ; 3 ; 4 ; 5 ; 6 ; 7 ; 8 ; 9 ; 10 ; 11 ; 12", 1)[0]).toBe(100_050);
+    expect(parseBudgetRow("1;2;3", 1)).toMatch(/12 attendus/);
+    expect(parseBudgetRow("1;2;3;4;5;6;7;8;9;10;11;x", 1)).toMatch(/pas un montant/);
+  });
+  it("relit le budget enregistré et refuse un mois manquant", () => {
+    expect(parseSalesRules(JSON.parse(JSON.stringify(rules)))?.budget?.categories.credit?.["2026-03"]).toBe(30_000);
+    const broken = JSON.parse(JSON.stringify(rules)); delete broken.budget.categories.dons["2026-12"];
+    expect(parseSalesRules(broken)).toBeNull();
   });
 });

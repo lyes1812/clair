@@ -8,6 +8,7 @@ import type { FinanceCell } from "@/lib/finance/types";
 import type { FinanceViewProps } from "@/lib/finance/view-types";
 import { VENTES_TERMS } from "@/lib/glossary/ventes";
 import type { CategoryRow, PilotDashboard, RateResult } from "@/lib/sales/pilot";
+import { REVENUE_CATEGORIES } from "@/lib/sales/revenue";
 import { Tile } from "../studio-rh/masse-salariale/components";
 import { themeStyle } from "./RevenueView";
 
@@ -53,7 +54,7 @@ function Cards({ p, d }: { p: FinanceViewProps; d: PilotDashboard }) {
       compare={<span className="tile-foot"><b className={trend(ca.gap.cents)}>{pctText(ca.gapShare)}</b> vs {ca.previousYear} mêmes mois ({amount(ca.previousTotal)})</span>} />
     <Tile testid="pilot-budget" label="Écart au budget de CA" value={"reason" in b ? "n.d." : amount(b.gap, true)} nd={"reason" in b || b.gap.cents === null} ndLong
       def={VENTES_TERMS.ecartBudget} slug={p.slug}
-      compare={<span className="tile-foot">{"reason" in b ? b.reason : <><b className={trend(b.gap.cents)}>{pctText(b.gapShare)}</b> · budget {amount(b.total)}</>}</span>} />
+      compare={<span className="tile-foot">{"reason" in b ? b.reason : <><b className={trend(b.gap.cents)}>{pctText(b.gapShare)}</b> · budget {amount(b.total)}{b.categories ? ` (${b.categories.map((c) => REVENUE_CATEGORIES.find((x) => x.id === c)?.label ?? c).join(", ")})` : ""}</>}</span>} />
     <Tile testid="pilot-released" label="Financement débloqué" value={"reason" in rel ? "n.d." : amount(rel.total)} nd={"reason" in rel || rel.total.cents === null} ndLong
       sparkline={"reason" in rel ? undefined : d.months.map((m) => rel.months[m].cents)} def={VENTES_TERMS.debloque} slug={p.slug}
       compare={<span className="tile-foot">{"reason" in rel ? rel.reason : <>{rel.byActivity.map((a) => <span key={a.activity}>{ACTIVITY_LABEL[a.activity]} {amount(a.gross)} · </span>)}net versé aux porteurs {amount(rel.net)}<br />FCT1 / FCT2 / autres : n.d. (répartition des financeurs non chargée)</>}</span>} />
@@ -91,7 +92,7 @@ function RevenueChart({ d }: { d: PilotDashboard }) {
       if (budget) rows.push({ name: "Écart au budget", value: (() => { const g = gap(a, budget.months[m].cents); return g === null ? "n.d." : formatEuros(g); })() });
       return rows;
     })}
-    note={f ? "Prévision limitée aux dossiers identifiés : frais de gestion déjà échéancés. Les collectes en attente ne sont pas projetées (export des dossiers non chargé)." : budget ? undefined : "Aucun budget choisi : la série budget apparaît quand un budget de comparaison est choisi dans les filtres."} />;
+    note={f ? "Prévision limitée aux dossiers identifiés : frais de gestion déjà échéancés. Les collectes en attente ne sont pas projetées (export des dossiers non chargé)." : budget ? undefined : "Aucun budget : la série budget apparaît quand un budget de CA est saisi dans les Réglages du chiffre d’affaires."} />;
 }
 
 function CategoryChart({ d }: { d: PilotDashboard }) {

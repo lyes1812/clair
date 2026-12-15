@@ -120,7 +120,7 @@ export const GLOSSARY_VENTES: GlossaryEntry[] = [
     term: "Écart au budget de CA",
     family: FAMILY,
     formula: "Écart = CA facturé HT − budget de CA, sur les mêmes mois ; écart % = CA ÷ budget − 1",
-    definition: "Budget : ligne Chiffre d'affaires du budget de comparaison choisi dans les filtres, mois par mois. Sans budget choisi, l'écart est n.d. : aucun budget n'est supposé. Le budget n'étant pas ventilé par activité, l'écart n'est calculé que sur toutes les activités.",
+    definition: "Budget : de préférence le budget de CA par catégorie saisi dans les Réglages du chiffre d'affaires (douze mois par catégorie budgétée) ; sous un filtre d'activité, seules les catégories de cette activité sont retenues (Crédit = frais de services + frais de gestion). À défaut, la ligne Chiffre d'affaires du budget choisi dans les filtres, sur toutes les activités seulement. Sans budget, l'écart est n.d. : aucun budget n'est supposé.",
     see: [VENTES_TERMS.caFacture],
   },
   {

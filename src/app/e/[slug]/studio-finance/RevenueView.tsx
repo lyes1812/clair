@@ -346,6 +346,14 @@ function RulesForm({ p }: { p: FinanceViewProps }) {
     </table></div> : <p className="desc">Enregistre d&apos;abord les lignes d&apos;activité : leur catégorie et leur activité se choisissent ensuite ici.</p>}
     {rules?.pilot || !rules?.lines.length ? null : <p className="notice" data-testid="sales-pilot-suggested">Catégories et activités proposées d&apos;après les libellés : vérifie-les, puis enregistre. Rien n&apos;est appliqué au tableau de bord avant l&apos;enregistrement.</p>}
     <label className="checkbox-row" data-testid="sales-pilot-released"><input type="checkbox" name="releasedAtInvoice" defaultChecked={rules?.pilot?.releasedAtInvoice ?? false} /> Les factures des lignes comptées dans le volume sont émises au déblocage des fonds (leur volume = financement débloqué)</label>
+    <h3>Budget de CA par catégorie (facultatif)<GlossaryLink slug={p.slug} term={VENTES_TERMS.ecartBudget} /></h3>
+    <p className="desc">Colle pour chaque catégorie budgétée la ligne de douze mois de ton fichier (janvier à décembre, séparés par une tabulation ou « ; »). Une catégorie laissée vide n&apos;est pas budgétée. Ce budget remplace, sur l&apos;onglet CA, le budget choisi dans les filtres.</p>
+    <div className="inline-form" data-testid="sales-budget">
+      <div className="field-row"><label htmlFor="sales-budget-year">Année</label><input className="input" id="sales-budget-year" name="budgetYear" type="number" min={2000} max={2100} defaultValue={rules?.budget?.year ?? new Date().getFullYear()} /></div>
+      <div className="field-row"><label htmlFor="sales-budget-unit">Montants collés en</label><select className="select" id="sales-budget-unit" name="budgetUnit" defaultValue="e" data-keep><option value="e">euros</option><option value="k">milliers d&apos;euros (k€)</option></select></div>
+    </div>
+    {REVENUE_CATEGORIES.map((c) => { const m = rules?.budget?.categories[c.id]; return <div className="field-row" key={c.id}><label htmlFor={`sales-budget-${c.id}`}>{c.label}</label>
+      <input className="input" id={`sales-budget-${c.id}`} name={`budget-${c.id}`} defaultValue={m ? Object.keys(m).sort().map((k) => (m[k] / 100).toFixed(2).replace(".", ",")).join(" ; ") : ""} placeholder="12 montants, janvier → décembre" maxLength={400} /></div>; })}
     {listed.length ? <details><summary>Valeurs présentes dans le fichier</summary><ul className="desc">{listed.map(([c, vals]) => <li key={c}><strong>{c}</strong> : {vals.map((v) => (v === "" ? "(vide)" : v)).join(" · ")}</li>)}</ul></details> : null}
     <div className="inline-form">
       <div className="field-row"><label htmlFor="sales-volume-column">Colonne du volume d&apos;affaires</label><select className="select" id="sales-volume-column" name="volumeColumn" defaultValue={col(rules?.volumeColumn)} data-keep>{options}</select></div>
@@ -386,6 +394,7 @@ function RulesSummary({ p }: { p: FinanceViewProps }) {
   return <ul className="desc" data-testid="sales-rules-summary">
     {rules.lines.map((l) => <li key={l.label}><strong>{l.label}</strong> : {l.when.map((c) => `${c.column} = « ${c.value} »`).join(" et ")}{l.volume ? " · dans le volume" : ""}</li>)}
     <li>Tableau de bord : {rules.pilot ? <>{rules.pilot.lines.map((l) => `${l.label} → ${REVENUE_CATEGORIES.find((c) => c.id === l.category)?.label ?? "Non ventilé"}${l.activity ? ` (${ACTIVITIES.find((a) => a.id === l.activity)!.label.toLowerCase()})` : ""}`).join(" ; ")}{rules.pilot.releasedAtInvoice ? " · factures de collecte émises au déblocage" : ""}</> : "non paramétré"}</li>
+    <li>Budget de CA : {rules.budget ? `${rules.budget.year} · ${(Object.keys(rules.budget.categories) as (keyof typeof rules.budget.categories)[]).map((k) => `${REVENUE_CATEGORIES.find((c) => c.id === k)?.label} ${formatEuros(Object.values(rules.budget!.categories[k]!).reduce((t, v) => t + v, 0))}`).join(" ; ")}` : "non saisi (budget du Studio Finance)"}</li>
     <li>Volume d&apos;affaires : {rules.volumeColumn ? `colonne « ${rules.volumeColumn} »` : "non suivi"}</li>
     <li>France / export : {rules.geoColumn ? `colonne « ${rules.geoColumn} », France = ${rules.domestic.join(", ")}` : "non suivi"}</li>
     <li>Colonnes équivalentes : {rules.aliases?.length ? rules.aliases.map((a) => `« ${a.from} » lue comme « ${a.to} »`).join(" ; ") : "aucune"}</li>

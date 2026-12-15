@@ -64,7 +64,8 @@ export type PilotDashboard = {
   /** Factures hors filtre faute d'activité rattachée (null : filtre « toutes »). */
   unattached: { count: number; cents: number } | null;
   ca: CompareRow & { previousYear: number; year: number };
-  budget: { total: FinanceCell; months: Record<string, FinanceCell>; gap: FinanceCell; gapShare: number | null } | { reason: string };
+  /** categories : catégories budgétées retenues (budget des Réglages du CA) ; absent : budget du Studio Finance (CA total). */
+  budget: { total: FinanceCell; months: Record<string, FinanceCell>; gap: FinanceCell; gapShare: number | null; categories?: RevenueCategory[] } | { reason: string };
   released: Released;
   rates: Record<Activity, RateResult>;
   categories: CategoryRow[];
@@ -97,7 +98,21 @@ export function buildPilot(input: PilotInput): PilotDashboard | null {
 
   // Carte 2 : budget sur les mêmes mois ; le budget n'est saisi que pour le CA total.
   let budget: PilotDashboard["budget"];
-  if (!input.budget) budget = { reason: "Aucun budget choisi : choisis un budget de comparaison dans les filtres (Studio Finance › Budget et prévision)." };
+  const year = months.length ? Number(months[0].slice(0, 4)) : null;
+  const rb = rules?.budget && rules.budget.year === year ? rules.budget : null;
+  if (rb) {
+    // Budget par catégorie (Réglages du CA) : sous un filtre d'activité, seules les catégories dont les lignes relèvent de cette
+    // activité sont retenues (Crédit = frais de services + frais de gestion, Dons = Dons).
+    const ids = (Object.keys(rb.categories) as RevenueCategory[]).filter((c) => activity === "all" || (rules?.pilot?.lines ?? []).some((l) => l.category === c && l.activity === activity));
+    if (!ids.length) budget = { reason: "Aucune catégorie budgétée pour cette activité." };
+    else {
+      const bm = Object.fromEntries(months.map((m) => [m, val(ids.reduce((t, c) => t + (rb.categories[c]![m] ?? 0), 0))]));
+      const total = sumCells(months.map((m) => bm[m]));
+      const actual = comparison.total.currentTotal;
+      const gap = actual.cents === null || total.cents === null ? nd(actual.reason ?? "CA n.d.") : val(actual.cents - total.cents);
+      budget = { total, months: bm, gap, gapShare: gap.cents !== null && total.cents ? gap.cents / total.cents : null, categories: ids };
+    }
+  } else if (!input.budget) budget = { reason: "Aucun budget : saisis le budget de CA par catégorie dans les Réglages du chiffre d'affaires, ou choisis un budget dans les filtres." };
   else if (activity !== "all") budget = { reason: "Le budget n'est pas ventilé par activité : l'écart se lit sur toutes les activités." };
   else {
     const bm = Object.fromEntries(months.map((m) => [m, input.budget![m] ?? nd("Mois absent du budget.")]));
