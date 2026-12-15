@@ -2,6 +2,7 @@ import type { RateLine, Runoff } from "@/lib/sales/insights";
 import type { SourceResolution } from "@/lib/sources";
 import type { RevenueComparison, RevenueReport, SalesRules } from "@/lib/sales/revenue";
 import type { SalesAnomaly } from "@/lib/sales/parser";
+import type { ActivityFilter, PilotDashboard } from "@/lib/sales/pilot";
 import type { FinanceActuals, FinanceFormState, FinanceMapping, FinancePlan, FinanceProjectionMonth } from "./types";
 
 export const FINANCE_VIEWS = [
@@ -31,6 +32,13 @@ export type FinanceRevenue = {
   rates?: RateLine[] | null;
   /** Portefeuille en remboursement (null : non paramétré). */
   runoff?: Runoff | null;
+  /** Tableau de bord de pilotage (six cartes, quatre graphiques) ; null : aucune facture. */
+  pilot?: PilotDashboard | null;
+  /** Le tableau de bord montre les factures fictives de démonstration (aucun fichier en vigueur dans l'espace). */
+  demo?: boolean;
+  activity?: ActivityFilter;
+  /** Sous-onglet affiché : tableau de bord de pilotage ou analyses détaillées. */
+  tab?: "pilotage" | "analyses";
 };
 export type FinanceViewProps = {
   slug: string;

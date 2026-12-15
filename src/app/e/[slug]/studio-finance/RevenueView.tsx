@@ -8,7 +8,7 @@ import { formatEuros } from "@/lib/money";
 import type { FinanceCell } from "@/lib/finance/types";
 import type { FinanceViewProps } from "@/lib/finance/view-types";
 import { VENTES_TERMS } from "@/lib/glossary/ventes";
-import { MAX_ALIASES, MAX_CONDITIONS, MAX_RULE_LINES, MAX_SERIES_COLORS, sameColumn, type ChartColors, type CompareRow, type RevenueComparison, type RevenueReport, type RevenueRow, type SalesLineRule } from "@/lib/sales/revenue";
+import { ACTIVITIES, MAX_ALIASES, MAX_CONDITIONS, MAX_RULE_LINES, MAX_SERIES_COLORS, REVENUE_CATEGORIES, sameColumn, suggestPilotLine, type ChartColors, type CompareRow, type RevenueComparison, type RevenueReport, type RevenueRow, type SalesLineRule } from "@/lib/sales/revenue";
 import type { RateLine, Runoff } from "@/lib/sales/insights";
 import { ActionForm } from "../studio-rh/hypotheses/ActionForm";
 import { Tile } from "../studio-rh/masse-salariale/components";
@@ -311,6 +311,18 @@ function RulesForm({ p }: { p: FinanceViewProps }) {
         </tr>)}</tbody>
       </table>
     </div>
+    <h3>Tableau de bord : nature du revenu et activité de chaque ligne<GlossaryLink slug={p.slug} term={VENTES_TERMS.categorieRevenu} /></h3>
+    {rules?.lines.length ? <div className="table-wrap" data-testid="sales-pilot-lines"><table className="data-table">
+      <thead><tr><th scope="col">Ligne d&apos;activité</th><th scope="col">Catégorie de revenu</th><th scope="col">Activité (filtre)</th></tr></thead>
+      <tbody>{rules.lines.map((l, i) => {
+        const pl = rules.pilot ? rules.pilot.lines.find((x) => x.label === l.label) : suggestPilotLine(l.label);
+        return <tr key={l.label}><th scope="row">{l.label}</th>
+          <td><select className="select" name={`line-${i}-category`} defaultValue={pl?.category ?? ""} data-keep aria-label={`Catégorie de revenu de ${l.label}`}><option value="">Non ventilé</option>{REVENUE_CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select></td>
+          <td><select className="select" name={`line-${i}-activity`} defaultValue={pl?.activity ?? ""} data-keep aria-label={`Activité de ${l.label}`}><option value="">Aucune</option>{ACTIVITIES.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</select></td></tr>;
+      })}</tbody>
+    </table></div> : <p className="desc">Enregistre d&apos;abord les lignes d&apos;activité : leur catégorie et leur activité se choisissent ensuite ici.</p>}
+    {rules?.pilot || !rules?.lines.length ? null : <p className="notice" data-testid="sales-pilot-suggested">Catégories et activités proposées d&apos;après les libellés : vérifie-les, puis enregistre. Rien n&apos;est appliqué au tableau de bord avant l&apos;enregistrement.</p>}
+    <label className="checkbox-row" data-testid="sales-pilot-released"><input type="checkbox" name="releasedAtInvoice" defaultChecked={rules?.pilot?.releasedAtInvoice ?? false} /> Les factures des lignes comptées dans le volume sont émises au déblocage des fonds (leur volume = financement débloqué)</label>
     {listed.length ? <details><summary>Valeurs présentes dans le fichier</summary><ul className="desc">{listed.map(([c, vals]) => <li key={c}><strong>{c}</strong> : {vals.map((v) => (v === "" ? "(vide)" : v)).join(" · ")}</li>)}</ul></details> : null}
     <div className="inline-form">
       <div className="field-row"><label htmlFor="sales-volume-column">Colonne du volume d&apos;affaires</label><select className="select" id="sales-volume-column" name="volumeColumn" defaultValue={col(rules?.volumeColumn)} data-keep>{options}</select></div>
@@ -350,6 +362,7 @@ function RulesSummary({ p }: { p: FinanceViewProps }) {
   if (!rules) return <p className="desc">Aucune correspondance enregistrée. Seul un administrateur peut les saisir.</p>;
   return <ul className="desc" data-testid="sales-rules-summary">
     {rules.lines.map((l) => <li key={l.label}><strong>{l.label}</strong> : {l.when.map((c) => `${c.column} = « ${c.value} »`).join(" et ")}{l.volume ? " · dans le volume" : ""}</li>)}
+    <li>Tableau de bord : {rules.pilot ? <>{rules.pilot.lines.map((l) => `${l.label} → ${REVENUE_CATEGORIES.find((c) => c.id === l.category)?.label ?? "Non ventilé"}${l.activity ? ` (${ACTIVITIES.find((a) => a.id === l.activity)!.label.toLowerCase()})` : ""}`).join(" ; ")}{rules.pilot.releasedAtInvoice ? " · factures de collecte émises au déblocage" : ""}</> : "non paramétré"}</li>
     <li>Volume d&apos;affaires : {rules.volumeColumn ? `colonne « ${rules.volumeColumn} »` : "non suivi"}</li>
     <li>France / export : {rules.geoColumn ? `colonne « ${rules.geoColumn} », France = ${rules.domestic.join(", ")}` : "non suivi"}</li>
     <li>Colonnes équivalentes : {rules.aliases?.length ? rules.aliases.map((a) => `« ${a.from} » lue comme « ${a.to} »`).join(" ; ") : "aucune"}</li>

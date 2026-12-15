@@ -223,7 +223,7 @@ describe("Studio Finance › Chiffre d'affaires — factures fictives", () => {
     expect(empty).toContain("/e/espace-fictif/donnees/sales");
     const { invoices } = await parseSalesFile(new TextEncoder().encode(salesCsv()));
     const months = ["2026-01", "2026-02"];
-    const revenue = {
+    const revenue = { tab: "analyses" as const,
       ledger: { filename: "factures.csv", appliedAt: "2026-03-01T00:00:00.000Z", invoiceCount: 6, firstDate: "2026-01-15", lastDate: "2026-02-28", anomalies: [], anomalyCount: 1 },
       report: buildRevenue(invoices, SALES_RULES, months), rules: { value: SALES_RULES, updatedAt: "2026-03-01T00:00:00.000Z" },
       columns: ["type_de_facture", "type_de_collecte", "pays", "somme"], values: { pays: ["FR", "RE", "BE"] },
@@ -278,7 +278,7 @@ describe("Studio Finance › Chiffre d'affaires — factures fictives", () => {
     const invoices = [...cur.invoices, ...prev.invoices];
     const months = ["2026-01", "2026-02"];
     const files = [{ filename: "ventes-2025.xlsx", invoiceCount: 4, firstDate: "2025-01-10", lastDate: "2025-03-15" }, { filename: "factures.csv", invoiceCount: 6, firstDate: "2026-01-15", lastDate: "2026-02-28" }];
-    const revenue = {
+    const revenue = { tab: "analyses" as const,
       ledger: { filename: "ventes-2025.xlsx + factures.csv", appliedAt: "2026-03-01T00:00:00.000Z", invoiceCount: 10, firstDate: "2025-01-10", lastDate: "2026-02-28", anomalies: [], anomalyCount: 1, files },
       report: buildRevenue(invoices, rules, months), rules: { value: rules, updatedAt: "2026-03-01T00:00:00.000Z" },
       columns: ["type_de_facture", "type_de_collecte", "pays", "somme", "Encours de projet"], values: {},
@@ -319,5 +319,32 @@ describe("Studio Finance › Chiffre d'affaires — factures fictives", () => {
     // Sans lignes d'activité, le pont est n.d. avec sa raison.
     const noLines = html({ view: "revenue", revenue: { ...revenue, comparison: { ...revenue.comparison!, lines: null } } });
     expect(noLines).toContain('data-testid="revenue-compare-bridge-nd"');
+  });
+});
+
+describe("Studio Finance › Chiffre d'affaires — tableau de bord de pilotage (factures fictives)", () => {
+  it("six cartes, quatre graphiques, n.d. explicites, démo signalée, réglages par ligne", async () => {
+    const { parseSalesFile } = await import("@/lib/sales/parser");
+    const { coveredMonths } = await import("@/lib/sales/revenue");
+    const { DEMO_PILOT_RULES, SALES_RULES, salesCsv } = await import("@/lib/sales/fixture");
+    const { buildPilot } = await import("@/lib/sales/pilot");
+    const { invoices } = await parseSalesFile(new TextEncoder().encode(salesCsv()));
+    const months = ["2026-01", "2026-02"];
+    const pilot = buildPilot({ invoices, rules: DEMO_PILOT_RULES, months, covered: coveredMonths([{ firstDate: "2026-01-15", lastDate: "2026-02-28" }]), activity: "all", budget: null, runoff: null });
+    const base = { ledger: null, report: null, rules: null, columns: [], values: {} };
+    const value = html({ view: "revenue", revenue: { ...base, pilot, demo: true } });
+    for (const id of ["pilot-ca", "pilot-budget", "pilot-released", "pilot-rate", "pilot-potential", "pilot-forecast", "pilot-chart-revenue", "pilot-chart-categories", "pilot-status", "pilot-heatmap", "pilot-demo", "revenue-subtabs", "finance-activity"]) expect(value).toContain(`data-testid="${id}"`);
+    // CA 925,00 € ; débloqué 12 000,00 € ; taux 8,00 % dons et crédit ; catégories réconciliées.
+    expect(value).toMatch(/data-testid="pilot-ca"[\s\S]*?data-money-cents="92500"/);
+    expect(value).toMatch(/data-testid="pilot-released"[\s\S]*?data-money-cents="1200000"/);
+    expect(table(value, "pilot-categories-table")).toContain("réconcilié");
+    expect(value).toMatch(/data-testid="pilot-budget"[\s\S]*?Aucun budget choisi/);
+    // Sans fichier et sans démo : n.d. avec le lien vers la démo.
+    expect(html({ view: "revenue", revenue: base })).toContain('data-testid="pilot-demo-link"');
+    // Réglages : catégorie et activité proposées d'après le libellé, tant que rien n'est enregistré.
+    const settings = html({ view: "revenue", revenueSettings: true, revenue: { ...base, ledger: { filename: "f.csv", appliedAt: null, invoiceCount: 6, firstDate: null, lastDate: null, anomalies: [], anomalyCount: 0 }, rules: { value: SALES_RULES, updatedAt: "2026-01-01T00:00:00.000Z" }, columns: ["type_de_facture"] } });
+    expect(settings).toContain('data-testid="sales-pilot-suggested"');
+    expect(settings).toMatch(/name="line-3-category"[\s\S]*?value="divers" selected=""/);
+    expect(settings).toContain('name="releasedAtInvoice"');
   });
 });

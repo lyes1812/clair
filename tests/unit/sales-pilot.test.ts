@@ -1,0 +1,139 @@
+import { describe, expect, it } from "vitest";
+import { parseSalesFile } from "@/lib/sales/parser";
+import { coveredMonths, parseSalesRules, salesRulesFromForm, suggestPilotLine, type SalesRules } from "@/lib/sales/revenue";
+import { buildPilot, parseActivity } from "@/lib/sales/pilot";
+import type { Runoff } from "@/lib/sales/insights";
+import { SALES_RULES, priorXlsx, salesCsv } from "@/lib/sales/fixture";
+
+// Tableau de bord de pilotage sur les factures fictives de src/lib/sales/fixture.ts. Cas de référence écrit à la main (euros) :
+//   Réglages : Crédit frais de services → Crédit / crédit ; Dons → Dons / dons ; Crédit frais de gestion → Gestion / crédit ;
+//   Pénalités → Divers / sans activité ; Sponsor → Partenariats / sans activité ; F-006 (avoir) n'a pas de ligne.
+//   Catégories janvier-février 2026 : Dons 160 ; Crédit 800 ; Gestion 25 ; Partenariats 0 ; Divers 40 ; Non ventilé −100.
+//   Somme 925 = CA HT total.
+//   Débloqué (factures de collecte émises au déblocage) : F-001 10 000 + F-003 2 000 = 12 000 ;
+//   net versé = (10 000 − 960) + (2 000 − 192) = 10 848 ; crédit 10 000 / 9 040 ; dons 2 000 / 1 808.
+//   Taux effectif : crédit 800 / 10 000 = 8,00 % ; dons 160 / 2 000 = 8,00 %.
+//   Filtre crédit : F-001 + F-002 = 825 contre 2025 (mêmes mois) P-101 600 + P-102 20 = 620, écart +205 ;
+//   hors filtre, sans activité : F-004, F-005, F-006 = 3 factures, 40 + 0 − 100 = −60.
+//   Budget 500 + 500 = 1 000 : écart 925 − 1 000 = −75, soit −7,5 %.
+const enc = (s: string) => new TextEncoder().encode(s);
+const PILOT: SalesRules = {
+  ...SALES_RULES,
+  aliases: [{ from: "Encours de projet", to: "somme" }],
+  pilot: {
+    releasedAtInvoice: true,
+    lines: [
+      { label: "Crédit frais de services", category: "credit", activity: "credit" },
+      { label: "Dons", category: "dons", activity: "dons" },
+      { label: "Crédit frais de gestion", category: "gestion", activity: "credit" },
+      { label: "Pénalités", category: "divers", activity: null },
+      { label: "Sponsor", category: "partenariats", activity: null },
+    ],
+  },
+};
+const MONTHS = ["2026-01", "2026-02"];
+const covered = coveredMonths([{ firstDate: "2026-01-15", lastDate: "2026-02-28" }, { firstDate: "2025-01-10", lastDate: "2025-03-15" }]);
+const load = async () => [...(await parseSalesFile(enc(salesCsv()))).invoices, ...(await parseSalesFile(await priorXlsx())).invoices];
+const base = { months: MONTHS, covered, budget: null, runoff: null };
+
+describe("tableau de bord de pilotage", () => {
+  it("ventile le CA par catégorie de revenu et le réconcilie avec le total", async () => {
+    const d = buildPilot({ ...base, invoices: await load(), rules: PILOT, activity: "all" })!;
+    expect(Object.fromEntries(d.categories.map((c) => [c.id, c.total.cents]))).toEqual({ dons: 16_000, credit: 80_000, gestion: 2_500, partenariats: 0, divers: 4_000, "non-ventile": -10_000 });
+    expect(d.reconciled).toBe(true);
+    expect(d.ca.currentTotal.cents).toBe(92_500);
+    expect(d.ca.previousTotal.cents).toBe(70_000);
+    expect(d.asOf).toBe("2026-02-28");
+  });
+
+  it("financement débloqué et net versé, par activité", async () => {
+    const d = buildPilot({ ...base, invoices: await load(), rules: PILOT, activity: "all" })!;
+    if ("reason" in d.released) throw new Error(d.released.reason);
+    expect(d.released.total.cents).toBe(1_200_000);
+    expect(d.released.net.cents).toBe(1_084_800);
+    expect(d.released.months["2026-01"].cents).toBe(1_000_000);
+    expect(d.released.byActivity.map((a) => [a.activity, a.gross.cents, a.net.cents])).toEqual([["dons", 200_000, 180_800], ["credit", 1_000_000, 904_000]]);
+  });
+
+  it("débloqué n.d. tant que l'espace ne dit pas que les collectes sont facturées au déblocage", async () => {
+    const rules = { ...PILOT, pilot: { ...PILOT.pilot!, releasedAtInvoice: false } };
+    const d = buildPilot({ ...base, invoices: await load(), rules, activity: "all" })!;
+    expect("reason" in d.released && d.released.reason).toMatch(/déblocage/);
+  });
+
+  it("taux effectif pondéré par activité", async () => {
+    const d = buildPilot({ ...base, invoices: await load(), rules: PILOT, activity: "all" })!;
+    expect(d.rates.credit).toMatchObject({ bps: 800, feesCents: 80_000, volumeCents: 1_000_000, invoices: 1 });
+    expect(d.rates.dons).toMatchObject({ bps: 800, feesCents: 16_000, volumeCents: 200_000 });
+  });
+
+  it("filtre d'activité : CA et N-1 du crédit, factures sans activité comptées à part", async () => {
+    const d = buildPilot({ ...base, invoices: await load(), rules: PILOT, activity: "credit" })!;
+    expect(d.ca.currentTotal.cents).toBe(82_500);
+    expect(d.ca.previousTotal.cents).toBe(62_000);
+    expect(d.ca.gap.cents).toBe(20_500);
+    expect(d.unattached).toEqual({ count: 3, cents: -6_000 });
+    expect("reason" in d.budget).toBe(true);
+  });
+
+  it("écart au budget sur les mêmes mois", async () => {
+    const budget = { "2026-01": { cents: 50_000, reason: null }, "2026-02": { cents: 50_000, reason: null } };
+    const d = buildPilot({ ...base, invoices: await load(), rules: PILOT, activity: "all", budget })!;
+    if ("reason" in d.budget) throw new Error(d.budget.reason);
+    expect(d.budget.gap.cents).toBe(-7_500);
+    expect(d.budget.gapShare).toBe(-0.075);
+  });
+
+  it("sans réglages : tout le CA est « Non ventilé », rien n'est réparti", async () => {
+    const d = buildPilot({ ...base, invoices: await load(), rules: { ...SALES_RULES }, activity: "all" })!;
+    expect(d.configured).toBe(false);
+    expect(d.categories.find((c) => c.id === "non-ventile")!.total.cents).toBe(92_500);
+    expect(d.categories.filter((c) => c.id !== "non-ventile").every((c) => c.total.cents === 0)).toBe(true);
+    expect(d.rates.credit.bps).toBeNull();
+  });
+
+  it("prévision : trois mois du portefeuille échéancé, potentiel non daté à part", async () => {
+    const runoff = { line: "Crédit frais de gestion", horizon: ["2026-03", "2026-04", "2026-05", "2026-06"], projected: { "2026-03": 2_500, "2026-04": 2_500, "2026-05": 0, "2026-06": 2_500 }, undatedCents: 7_500, projects: { unknownCadence: 1 } } as unknown as Runoff;
+    const d = buildPilot({ ...base, invoices: await load(), rules: PILOT, activity: "all", runoff })!;
+    if ("reason" in d.forecast) throw new Error(d.forecast.reason);
+    expect(d.forecast.months).toEqual(["2026-03", "2026-04", "2026-05"]);
+    expect(d.forecast.total).toBe(5_000);
+    expect(d.forecast.undatedCents).toBe(7_500);
+    const dons = buildPilot({ ...base, invoices: await load(), rules: PILOT, activity: "dons", runoff })!;
+    expect("reason" in dons.forecast).toBe(true);
+  });
+});
+
+describe("réglages du tableau de bord", () => {
+  it("propose une catégorie et une activité d'après le libellé, sans rien enregistrer", () => {
+    expect(suggestPilotLine("Crédit frais de gestion")).toMatchObject({ category: "gestion", activity: "credit" });
+    expect(suggestPilotLine("Crédit frais de services")).toMatchObject({ category: "credit", activity: "credit" });
+    expect(suggestPilotLine("Dons")).toMatchObject({ category: "dons", activity: "dons" });
+    expect(suggestPilotLine("Pénalités")).toMatchObject({ category: "divers", activity: null });
+    expect(suggestPilotLine("Sponsor")).toMatchObject({ category: "partenariats", activity: null });
+    expect(suggestPilotLine("Autre chose")).toMatchObject({ category: null, activity: null });
+  });
+
+  it("lit et valide les réglages enregistrés", () => {
+    expect(parseSalesRules(PILOT)?.pilot).toEqual(PILOT.pilot);
+    expect(parseSalesRules({ ...PILOT, pilot: { releasedAtInvoice: true, lines: [{ label: "Inconnue", category: "dons", activity: null }] } })).toBeNull();
+    expect(parseSalesRules({ ...PILOT, pilot: { releasedAtInvoice: true, lines: [{ label: "Dons", category: "autre", activity: null }] } })).toBeNull();
+    expect(parseSalesRules({ ...SALES_RULES })?.pilot).toBeUndefined();
+  });
+
+  it("lit le formulaire : catégorie et activité sur la ligne d'activité", () => {
+    const f = new FormData();
+    f.set("line-0-label", "Dons"); f.set("line-0-c0-col", "type_de_collecte"); f.set("line-0-c0-val", "Don"); f.set("line-0-volume", "on");
+    f.set("line-0-category", "dons"); f.set("line-0-activity", "dons");
+    f.set("line-1-label", "Pénalités"); f.set("line-1-c0-col", "type_de_facture"); f.set("line-1-c0-val", "Penalite"); f.set("line-1-category", "divers");
+    f.set("releasedAtInvoice", "on");
+    const r = salesRulesFromForm(f, ["type_de_collecte", "type_de_facture"]);
+    expect(r.pilot).toEqual({ releasedAtInvoice: true, lines: [{ label: "Dons", category: "dons", activity: "dons" }, { label: "Pénalités", category: "divers", activity: null }] });
+  });
+
+  it("filtre d'activité inconnu = toutes", () => {
+    expect(parseActivity("credit")).toBe("credit");
+    expect(parseActivity("x")).toBe("all");
+    expect(parseActivity(undefined)).toBe("all");
+  });
+});

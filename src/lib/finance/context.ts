@@ -13,6 +13,9 @@ import { buildRevenue, compareRevenue, coveredMonths, distinctValues } from "@/l
 import { commissionRates, portfolioRunoff } from "@/lib/sales/insights";
 import { getSalesRules } from "@/lib/sales/rules-store";
 import { readSalesInvoices } from "@/lib/sales/store";
+import { buildPilot, parseActivity } from "@/lib/sales/pilot";
+import { DEMO_PILOT_RULES, salesCsv } from "@/lib/sales/fixture";
+import { parseSalesFile } from "@/lib/sales/parser";
 
 export const yearMonths = (year: number) => Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}`);
 export type FinanceQuery = Record<string, string | undefined>;
@@ -79,7 +82,20 @@ export async function loadFinanceContext(slug: string, query: FinanceQuery) {
     const lastCovered = shownMonths.filter((m) => covered.has(m)).pop();
     const salesMonths = lastCovered ? shownMonths.filter((m) => m <= lastCovered) : shownMonths;
     const cutAfter = lastCovered && salesMonths.length < shownMonths.length ? lastCovered : null;
+    const activity = parseActivity(query.activite);
+    const runoff = sales ? portfolioRunoff(sales.invoices, salesRules?.value ?? null, salesMonths) : null;
+    const budgetByMonth = budgetMonths ? Object.fromEntries(budgetMonths.map((b) => [b.month, b.cells.revenue])) : null;
+    let pilot = sales ? buildPilot({ invoices: sales.invoices, rules: salesRules?.value ?? null, months: salesMonths, covered, activity, budget: budgetByMonth, runoff }) : null;
+    // Mode démo, clairement signalé : seulement quand l'espace n'a aucun fichier de factures en vigueur.
+    let demo = false;
+    if (!sales && query.demo === "1") {
+      const fixture = await parseSalesFile(new TextEncoder().encode(salesCsv()));
+      const demoCovered = coveredMonths([{ firstDate: "2026-01-01", lastDate: "2026-02-28" }]);
+      pilot = buildPilot({ invoices: fixture.invoices, rules: DEMO_PILOT_RULES, months: ["2026-01", "2026-02"], covered: demoCovered, activity, budget: null, runoff: null });
+      demo = true;
+    }
     revenue = {
+      pilot, demo, activity, tab: query.ca === "analyses" ? "analyses" : "pilotage",
       cutAfter,
       ledger: sales && s ? { filename: sales.filename, appliedAt: sales.appliedAt?.toISOString() ?? null, invoiceCount: sales.invoices.length, firstDate: s.firstDate, lastDate: s.lastDate, anomalies: s.anomalies, anomalyCount: s.anomalyCount,
         files: sales.files.map((f) => ({ filename: f.filename, invoiceCount: f.invoiceCount, firstDate: f.summary.firstDate, lastDate: f.summary.lastDate })) } : null,
@@ -88,7 +104,7 @@ export async function loadFinanceContext(slug: string, query: FinanceQuery) {
       rules: salesRules ? { value: salesRules.value, updatedAt: salesRules.updatedAt.toISOString() } : null,
       columns, values,
       rates: sales ? commissionRates(sales.invoices, salesRules?.value ?? null, salesMonths) : null,
-      runoff: sales ? portfolioRunoff(sales.invoices, salesRules?.value ?? null, salesMonths) : null,
+      runoff,
     };
   }
   return {
