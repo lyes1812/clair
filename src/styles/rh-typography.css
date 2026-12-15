@@ -1,0 +1,111 @@
+/* Hiérarchie de lecture RH : police système Apple, chiffres affirmés, contexte discret.
+   Les styles restent limités au Studio RH et ne changent ni les palettes ni l'impression. */
+@media screen {
+  .rh-studio {
+    --clair-type-page: 32px;
+    --clair-type-panel: 21px;
+    --clair-type-section: 18px;
+    --clair-type-subheading: 16px;
+    --clair-type-body: 14px;
+    --clair-type-description: 13px;
+    --clair-type-copy: 12px;
+    --clair-type-kpi: 36px;
+    --clair-type-label: 12px;
+    --clair-type-note: 11px;
+    --clair-type-control: 13px;
+    --clair-type-filter-label: 12px;
+    --clair-type-table-head: 11px;
+    --clair-type-table-cell: 13px;
+    --clair-type-form: 14px;
+    --clair-type-form-label: 12px;
+    --clair-type-chart: 12px;
+    --clair-type-legend: 12px;
+    --clair-type-secondary: 28px;
+    --rh-type-primary: 40px;
+    --rh-type-secondary: 22px;
+    font-family: var(--font);
+    font-optical-sizing: auto;
+    font-size: var(--clair-type-body);
+    line-height: 1.5;
+  }
+
+  /* L'attribut du cadre donne la priorité aux échelles RH sur les anciennes tailles locales. */
+  div.rh-studio[data-testid='rh-studio'] h1,
+  div.rh-studio[data-testid='rh-studio'] :is(.ms-head, .collab-head, .kpi-head, .sy-head, .hs-head, .hr-head) h1 {
+    font-size: var(--clair-type-page);
+    line-height: 1.15;
+    font-weight: 650;
+    letter-spacing: -.03em;
+  }
+  div.rh-studio[data-testid='rh-studio'] :is(.panel, .chart, .cx-chapter-title) h2 {
+    font-size: var(--clair-type-panel);
+    line-height: 1.25;
+    font-weight: 650;
+    letter-spacing: -.025em;
+  }
+  div.rh-studio[data-testid='rh-studio'] :is(.panel, .chart) h3 {
+    font-size: var(--clair-type-subheading);
+    line-height: 1.35;
+    font-weight: 600;
+    letter-spacing: -.015em;
+  }
+
+  div.rh-studio[data-testid='rh-studio'] :is(.desc, .source-badge, .collab-sub) {
+    font-size: var(--clair-type-description);
+    line-height: 1.5;
+  }
+  div.rh-studio[data-testid='rh-studio'] :is(.tile-foot, .sy-tile-sub, .ms-read-line) {
+    font-size: var(--clair-type-copy);
+    line-height: 1.45;
+  }
+
+  /* La graisse et les chiffres alignés portent l'importance, sans nouvelle couleur. */
+  div.rh-studio[data-testid='rh-studio'] :is(.sy-tile-value, .facts .kpi-tile dd, .facts .ms-tile dd, .facts .collab-tile dd, .facts .hs-tile dd, .facts .hr-tile dd, .rs-metric-value) {
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -.025em;
+  }
+  div.rh-studio[data-testid='rh-studio'] :is(.sy-tile-label, .facts .kpi-tile dt, .facts .ms-tile dt, .facts .collab-tile dt, .facts .hs-tile dt, .facts .hr-tile dt) {
+    font-size: var(--clair-type-label);
+    line-height: 1.4;
+    font-weight: 500;
+  }
+  div.rh-studio[data-testid='rh-studio'] :is(.sy-tile-label, .facts .kpi-tile dt, .ms-synthese-primary-kpi dt) {
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: .055em;
+    text-transform: uppercase;
+  }
+  div.rh-studio[data-testid='rh-studio'] .data-table thead th {
+    font-weight: 600;
+    letter-spacing: .035em;
+    line-height: 1.4;
+  }
+
+  /* Les rangées restent automatiques pour les libellés, montants et détails RC longs. */
+  div.rh-studio[data-testid='rh-studio'] .ms-synthese-secondary-kpis { row-gap: 12px; }
+  div.rh-studio[data-testid='rh-studio'] .ms-synthese-kpis .ms-tile { gap: 6px; }
+  div.rh-studio[data-testid='rh-studio'] .ms-synthese-kpis .ms-tile dd { font-size: var(--rh-type-secondary); }
+  div.rh-studio[data-testid='rh-studio'] .ms-synthese-kpis .ms-tile.main dd { font-size: var(--rh-type-primary); line-height: 1.12; }
+  div.rh-studio[data-testid='rh-studio'] .ms-synthese-kpis .ms-tile dd.nd.long { font-size: 13px; font-weight: 500; letter-spacing: 0; line-height: 1.4; }
+  div.rh-studio[data-testid='rh-studio'] .ms-synthese-kpis .ms-tile-lead { font-size: 11px; line-height: 1.45; }
+  div.rh-studio[data-testid='rh-studio'] .ms-synthese-kpis .ms-tile.main .ms-tile-lead { font-size: 12px; }
+  div.rh-studio[data-testid='rh-studio'] .ms-synthese-kpis .ms-tile-compare { font-size: 11px; line-height: 1.45; }
+  div.rh-studio[data-testid='rh-studio'] :is(.ms-synthese-filters > summary span, .ms-synthese-detail > summary small, .ms-summary-share) { font-size: 12px; line-height: 1.45; }
+  div.rh-studio[data-testid='rh-studio'] :is(.ms-synthese-trend, .ms-synthese-aggregate) .panel-head .desc { font-size: 12px; line-height: 1.5; }
+  div.rh-studio[data-testid='rh-studio'] .anr-summary-head p { font-size: 12px; line-height: 1.5; }
+  div.rh-studio[data-testid='rh-studio'] .anr-summary-categories dt { font-size: 13px; line-height: 1.4; }
+  div.rh-studio[data-testid='rh-studio'] .anr-summary-amount { font-size: 24px; font-weight: 650; letter-spacing: -.025em; }
+  div.rh-studio[data-testid='rh-studio'] .anr-summary-meta { font-size: 11px; line-height: 1.45; }
+}
+
+@media screen and (max-width: 760px) {
+  .rh-studio {
+    --clair-type-page: 28px;
+    --clair-type-panel: 19px;
+    --clair-type-kpi: 32px;
+    --clair-type-secondary: 26px;
+    --rh-type-primary: 34px;
+    --rh-type-secondary: 20px;
+  }
+}
