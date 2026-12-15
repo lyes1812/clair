@@ -29,6 +29,9 @@ export type ContributorRanking = {
 /** null : mois N ou N-1 non couverts par un fichier de factures (comparaison impossible). */
 export type Contributors = { year: number; previousYear: number; rankings: ContributorRanking[] } | { year: number; previousYear: number; rankings: null; reason: string };
 
+/** Clé de rapprochement d'un client : sans casse, sans accents, espaces réduits. */
+export const customerKey = (name: string) => name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLocaleLowerCase("fr");
+
 const shiftYear = (m: string, d: number) => `${Number(m.slice(0, 4)) + d}${m.slice(4)}`;
 
 function ranks(totals: Map<string, number>) {
@@ -51,17 +54,22 @@ export function buildContributors(input: { invoices: SalesInvoice[]; rules: Sale
     const n = new Map<string, number>();
     const p = new Map<string, number>();
     const vol = new Map<string, number | null>();
+    // Un même client écrit avec une autre casse, des accents ou des espaces différents d'une année à l'autre reste un seul client ;
+    // le nom affiché est celui de l'année analysée (sinon de l'année de comparaison).
+    const shown = new Map<string, string>();
     for (const inv of invoices) {
       const m = inv.date.slice(0, 7);
       const target = cur.has(m) ? n : prev.has(m) ? p : null;
       if (!target) continue;
       const label = classify(inv, rules);
       if (!label || !lines.includes(label)) continue;
-      target.set(inv.customer, (target.get(inv.customer) ?? 0) + inv.htCents);
+      const key = customerKey(inv.customer);
+      if (target === n || !shown.has(key)) shown.set(key, inv.customer);
+      target.set(key, (target.get(key) ?? 0) + inv.htCents);
       if (target === n && rules.volumeColumn) {
         const v = amountOf(attr(inv, rules.volumeColumn, rules) ?? "");
-        const before = vol.has(inv.customer) ? vol.get(inv.customer)! : 0;
-        vol.set(inv.customer, before === null || v === null ? null : before + v);
+        const before = vol.has(key) ? vol.get(key)! : 0;
+        vol.set(key, before === null || v === null ? null : before + v);
       }
     }
     const rn = ranks(n);
@@ -69,7 +77,7 @@ export function buildContributors(input: { invoices: SalesInvoice[]; rules: Sale
     const currentTotal = [...n.values()].reduce((a, b) => a + b, 0);
     const previousTotal = [...p.values()].reduce((a, b) => a + b, 0);
     const rows = [...rn.keys()].slice(0, top).map((customer): Contributor => ({
-      customer, currentCents: n.get(customer) ?? 0, previousCents: p.get(customer) ?? 0,
+      customer: shown.get(customer) ?? customer, currentCents: n.get(customer) ?? 0, previousCents: p.get(customer) ?? 0,
       currentRank: rn.get(customer) ?? null, previousRank: rp.get(customer) ?? null,
       share: currentTotal > 0 ? (n.get(customer) ?? 0) / currentTotal : null,
       currentVolumeCents: rules.volumeColumn && vol.has(customer) ? vol.get(customer)! : null,

@@ -398,7 +398,7 @@ function RulesForm({ p }: { p: FinanceViewProps }) {
     <p className="desc">Colle pour chaque catégorie budgétée la ligne de douze mois de ton fichier (janvier à décembre, séparés par une tabulation ou « ; »). Une catégorie laissée vide n&apos;est pas budgétée. Ce budget remplace, sur l&apos;onglet CA, le budget choisi dans les filtres.</p>
     <div className="inline-form" data-testid="sales-budget">
       <div className="field-row"><label htmlFor="sales-budget-year">Année</label><input className="input" id="sales-budget-year" name="budgetYear" type="number" min={2000} max={2100} defaultValue={rules?.budget?.year ?? new Date().getFullYear()} /></div>
-      <div className="field-row"><label htmlFor="sales-budget-unit">Montants collés en</label><select className="select" id="sales-budget-unit" name="budgetUnit" defaultValue="e" data-keep><option value="e">euros</option><option value="k">milliers d&apos;euros (k€)</option></select></div>
+      <div className="field-row"><label htmlFor="sales-budget-unit">Montants collés en</label><select className="select" id="sales-budget-unit" name="budgetUnit" defaultValue="e"><option value="e">euros</option><option value="k">milliers d&apos;euros (k€)</option></select></div>
     </div>
     {REVENUE_CATEGORIES.map((c) => { const m = rules?.budget?.categories[c.id]; return <div className="field-row" key={c.id}><label htmlFor={`sales-budget-${c.id}`}>{c.label}</label>
       <input className="input" id={`sales-budget-${c.id}`} name={`budget-${c.id}`} defaultValue={m ? Object.keys(m).sort().map((k) => (m[k] / 100).toFixed(2).replace(".", ",")).join(" ; ") : ""} placeholder="12 montants, janvier → décembre" maxLength={400} /></div>; })}
