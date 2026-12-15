@@ -235,7 +235,13 @@ describe("Studio Finance › Chiffre d'affaires — factures fictives", () => {
     expect(table(value, "revenue-geo-table")).toContain("Export");
     // CA facturé 825,00 en janvier, CA comptable fictif 1 000,00 : écart −175,00.
     expect(table(value, "revenue-accounting-table")).toContain('data-money-cents="-17500"');
-    expect(value).toContain('data-testid="sales-rules-save"');
+    // Sans source comptable retenue, le rapprochement n'apparaît pas (pas de bloc entièrement n.d.).
+    expect(html({ view: "revenue", revenue, source: { ...props({}).source, chosen: null } })).not.toContain('data-testid="revenue-accounting-table"');
+    // Correspondances hors du tableau de bord : lien discret, formulaire sur la page des réglages.
+    expect(value).not.toContain('data-testid="sales-rules-save"');
+    expect(value).toContain('data-testid="revenue-settings-link"');
+    const settings = html({ view: "revenue", revenue, revenueSettings: true });
+    expect(settings).toContain('data-testid="sales-rules-save"');
     // Mise en page tableau de bord : barres de répartition, part du top 10, tableaux repliés mais présents.
     expect(value).toContain('data-testid="revenue-geo-share"');
     expect(value).toContain('data-testid="revenue-volume-share"');
@@ -243,9 +249,9 @@ describe("Studio Finance › Chiffre d'affaires — factures fictives", () => {
     expect(value).toContain('data-testid="revenue-kpi-growth"');
     expect(value).toContain('class="revenue-detail"');
     // Listes de colonnes marquées pour garder la valeur enregistrée après l'envoi (React remet les formulaires à zéro).
-    expect(value).toMatch(/name="volumeColumn"[^>]*data-keep/);
-    expect(value).toMatch(/name="line-0-c0-col"[^>]*data-keep/);
-    expect(html({ view: "revenue", revenue, canAdmin: false })).toContain('data-testid="sales-rules-summary"');
+    expect(settings).toMatch(/name="volumeColumn"[^>]*data-keep/);
+    expect(settings).toMatch(/name="line-0-c0-col"[^>]*data-keep/);
+    expect(html({ view: "revenue", revenue, canAdmin: false, revenueSettings: true })).toContain('data-testid="sales-rules-summary"');
     // Taux de commission et portefeuille : sections absentes sans paramétrage, présentes avec leurs données.
     expect(value).not.toContain('data-testid="revenue-rates"');
     const { commissionRates, portfolioRunoff } = await import("@/lib/sales/insights");
@@ -259,7 +265,7 @@ describe("Studio Finance › Chiffre d'affaires — factures fictives", () => {
     const withRunoff = html({ view: "revenue", revenue: { ...revenue, rates, runoff: portfolioRunoff(invoices, ruled, months) } });
     expect(withRunoff).toContain('data-testid="revenue-runoff-chart"');
     expect(withRunoff).not.toContain('data-testid="revenue-outstanding-chart"');
-    expect(withRunoff).toContain('name="runoffLine"');
+    expect(html({ view: "revenue", revenue: { ...revenue, rates, runoff: portfolioRunoff(invoices, ruled, months) }, revenueSettings: true })).toContain('name="runoffLine"');
   });
 
   it("comparaison N / N-1 : écart au centime, mois non couvert n.d., colonnes équivalentes dans le formulaire", async () => {
@@ -295,9 +301,21 @@ describe("Studio Finance › Chiffre d'affaires — factures fictives", () => {
     // Pont 700,00 → 925,00 : la somme des écarts par ligne (+200 +80 +5 +40 −100) vaut l'écart total ; cumul N et N-1.
     expect(value).toContain('data-testid="revenue-compare-bridge"');
     expect(value).toContain('data-testid="revenue-compare-cumul"');
-    expect(value).toContain("ventes-2025.xlsx (4 facture(s)");
-    expect(value).toMatch(/name="alias-0-from"[^>]*data-keep/);
-    expect(html({ view: "revenue", revenue, canAdmin: false })).toContain("« Encours de projet » lue comme « somme »");
+    // Source affichée : les factures clients du back-office, pas la source comptable ; plus de bandeau technique des fichiers.
+    expect(value).toContain('data-testid="source-badge-sales"');
+    expect(value).not.toContain('data-testid="revenue-source"');
+    // Mises en service : janvier-février 2026 = 2 dossiers (F-001 prêt, F-003 don) contre 2 en 2025 (P-101, P-103).
+    expect(value).toContain('data-testid="revenue-launches-chart"');
+    expect(value).toMatch(/data-testid="revenue-kpi-ht"[\s\S]*?2 dossier\(s\) mis en service/);
+    // Charte de l'espace : variables posées sur l'onglet, année en cours / précédente.
+    const themed = html({ view: "revenue", revenue: { ...revenue, rules: { ...revenue.rules, value: { ...rules, colors: { series: ["#0000ff"], up: null, down: null, current: "#00aa00", previous: "#ff8800" } } } } });
+    expect(themed).toContain('data-testid="revenue-theme-custom"');
+    expect(themed).toContain("--year-current:#00aa00");
+    expect(themed).toContain("--chart-1:#0000ff");
+    // Période au-delà des factures : la vue s'arrête au dernier mois couvert, avec la mention.
+    expect(html({ view: "revenue", revenue: { ...revenue, cutAfter: "2026-02" } })).toContain('data-testid="revenue-cut"');
+    expect(html({ view: "revenue", revenue, revenueSettings: true })).toMatch(/name="alias-0-from"[^>]*data-keep/);
+    expect(html({ view: "revenue", revenue, canAdmin: false, revenueSettings: true })).toContain("« Encours de projet » lue comme « somme »");
     // Sans lignes d'activité, le pont est n.d. avec sa raison.
     const noLines = html({ view: "revenue", revenue: { ...revenue, comparison: { ...revenue.comparison!, lines: null } } });
     expect(noLines).toContain('data-testid="revenue-compare-bridge-nd"');

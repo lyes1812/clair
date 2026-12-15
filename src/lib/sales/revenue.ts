@@ -25,7 +25,18 @@ export type SalesRules = {
   runoff: RunoffRules | null;
   /** Intitulés équivalents d'un fichier à l'autre : la colonne `from` d'un fichier est lue comme la colonne `to`. */
   aliases?: ColumnAlias[];
+  /** Couleurs des graphiques de l'onglet Chiffre d'affaires (charte de l'espace). Absent : charte bleue de Clair. */
+  colors?: ChartColors;
 };
+/** Séries dans l'ordre (#RRGGBB), puis couleurs de hausse et de baisse ; null = couleur de Clair gardée. */
+export type ChartColors = { series: string[]; up: string | null; down: string | null; current?: string | null; previous?: string | null };
+export const MAX_SERIES_COLORS = 6;
+const HEX = /^#[0-9a-f]{6}$/;
+/** « #RRGGBB » ou « RRGGBB », casse indifférente → « #rrggbb » ; toute autre forme → null. */
+export function hexColor(v: string): string | null {
+  const h = v.trim().toLowerCase().replace(/^(?!#)/, "#");
+  return HEX.test(h) ? h : null;
+}
 export type ColumnAlias = { from: string; to: string };
 export const MAX_ALIASES = 6;
 export type RunoffRules = {
@@ -92,7 +103,22 @@ export function parseSalesRules(value: unknown): SalesRules | null {
       aliases.push({ from, to });
     }
   }
-  return { version: 1, lines, volumeColumn: col(v.volumeColumn), geoColumn: col(v.geoColumn), domestic, runoff, ...(aliases.length ? { aliases } : {}) };
+  // Champ ajouté après coup : absent = charte de Clair ; présent, chaque couleur doit être un #RRGGBB.
+  let colors: ChartColors | null = null;
+  if (v.colors !== undefined) {
+    const c = v.colors as Record<string, unknown> | null;
+    if (!c || typeof c !== "object" || !Array.isArray(c.series) || c.series.length > MAX_SERIES_COLORS) return null;
+    const one = (x: unknown) => (typeof x === "string" && HEX.test(x) ? x : undefined);
+    const series = c.series.map(one);
+    if (series.some((x) => x === undefined)) return null;
+    const up = c.up === null ? null : one(c.up);
+    const down = c.down === null ? null : one(c.down);
+    const current = c.current === undefined || c.current === null ? null : one(c.current);
+    const previous = c.previous === undefined || c.previous === null ? null : one(c.previous);
+    if (up === undefined || down === undefined || current === undefined || previous === undefined) return null;
+    colors = { series: series as string[], up, down, ...(current ? { current } : {}), ...(previous ? { previous } : {}) };
+  }
+  return { version: 1, lines, volumeColumn: col(v.volumeColumn), geoColumn: col(v.geoColumn), domestic, runoff, ...(aliases.length ? { aliases } : {}), ...(colors ? { colors } : {}) };
 }
 
 // Les intitulés de colonnes et les valeurs se comparent sans tenir compte des majuscules, des accents ni de la ponctuation
@@ -159,7 +185,11 @@ export type RevenueReport = {
   /** Clients distincts facturés sur la période, et par mois (pour le CA moyen par client). */
   customerCount: number;
   customersByMonth: Record<string, number>;
+  /** Dossiers mis en service : factures des lignes d'activité comptées dans le volume (une facture = un dossier mis en ligne).
+   *  null : aucune ligne d'activité marquée « dans le volume ». */
+  launches: Launches | null;
 };
+export type Launches = { lines: { label: string; total: number }[]; total: number; byMonth: Record<string, number> };
 
 function rowOf(key: string, label: string, months: string[], pick: (inv: SalesInvoice) => boolean, invoices: SalesInvoice[], amount: (inv: SalesInvoice) => [number | null, string]): RevenueRow {
   const acc = new Map(months.map((m) => [m, new Acc()]));
@@ -196,11 +226,21 @@ export function buildRevenue(invoices: SalesInvoice[], rules: SalesRules | null,
     customers: [],
     customerCount: new Set(inPeriod.map((inv) => inv.customer)).size,
     customersByMonth: Object.fromEntries(months.map((m) => [m, new Set(inPeriod.filter((inv) => inv.date.startsWith(m)).map((inv) => inv.customer)).size])),
+    launches: null,
   };
   if (rules && rules.lines.length) {
     const labelOf = new Map(inPeriod.map((inv) => [inv, classify(inv, rules)]));
     report.lines = rules.lines.map((l, i) => rowOf(`line-${i}`, l.label, months, (inv) => labelOf.get(inv) === l.label, inPeriod, ht));
     report.unclassified = rowOf("unclassified", "Sans ligne d'activité", months, (inv) => labelOf.get(inv) === null, inPeriod, ht);
+    const launchLines = rules.lines.filter((l) => l.volume);
+    if (launchLines.length) {
+      const launched = inPeriod.filter((inv) => launchLines.some((l) => l.label === labelOf.get(inv)));
+      report.launches = {
+        lines: launchLines.map((l) => ({ label: l.label, total: launched.filter((inv) => labelOf.get(inv) === l.label).length })),
+        total: launched.length,
+        byMonth: Object.fromEntries(months.map((m) => [m, launched.filter((inv) => inv.date.startsWith(m)).length])),
+      };
+    }
     if (rules.volumeColumn) {
       const column = rules.volumeColumn;
       const volumeAmount = (inv: SalesInvoice): [number | null, string] => {
@@ -319,7 +359,26 @@ export function salesRulesFromForm(form: FormData, columns: string[]): SalesRule
     if (aliases.some((a) => sameColumn(a.from, from))) throw new SalesRulesError(`« ${from} » est déclarée deux fois comme colonne équivalente.`);
     aliases.push({ from, to });
   }
-  return { version: 1, lines, volumeColumn, geoColumn, domestic: geoColumn ? domestic : [], runoff, ...(aliases.length ? { aliases } : {}) };
+  const colorOf = (name: string, label: string) => {
+    const raw = str(name);
+    if (!raw) return null;
+    const h = hexColor(raw);
+    if (!h) throw new SalesRulesError(`${label} : « ${raw.slice(0, 20)} » n'est pas une couleur #RRGGBB.`);
+    return h;
+  };
+  const rawSeries = str("colorSeries").split(/[,;\s]+/).filter(Boolean);
+  if (rawSeries.length > MAX_SERIES_COLORS) throw new SalesRulesError(`Couleurs des séries : ${MAX_SERIES_COLORS} au plus.`);
+  const series = rawSeries.map((c) => {
+    const h = hexColor(c);
+    if (!h) throw new SalesRulesError(`Couleurs des séries : « ${c.slice(0, 20)} » n'est pas une couleur #RRGGBB.`);
+    return h;
+  });
+  const up = colorOf("colorUp", "Couleur de hausse");
+  const down = colorOf("colorDown", "Couleur de baisse");
+  const current = colorOf("colorCurrent", "Couleur de l'année en cours");
+  const previous = colorOf("colorPrevious", "Couleur de l'année précédente");
+  const colors = series.length || up || down || current || previous ? { series, up, down, ...(current ? { current } : {}), ...(previous ? { previous } : {}) } : null;
+  return { version: 1, lines, volumeColumn, geoColumn, domestic: geoColumn ? domestic : [], runoff, ...(aliases.length ? { aliases } : {}), ...(colors ? { colors } : {}) };
 }
 
 // ——— Comparaison avec l'exercice précédent (N / N-1) ———
@@ -366,6 +425,8 @@ export type RevenueComparison = {
   volume: CompareRow | null;
   /** Clients distincts facturés sur les mêmes mois ; null si un mois de la période n'est couvert par aucun fichier. */
   customers: { current: number | null; previous: number | null };
+  /** Dossiers mis en service par mois, N et N-1 (null : mois non couvert) ; null si aucune ligne n'est comptée dans le volume. */
+  launches: { current: Record<string, number | null>; previous: Record<string, number | null>; currentTotal: number | null; previousTotal: number | null } | null;
   /** Mois de la période sans fichier en vigueur, N puis N-1. */
   uncovered: { current: string[]; previous: string[]; previousFullYear: string[] };
 };
@@ -411,6 +472,12 @@ export function compareRevenue(invoices: SalesInvoice[], rules: SalesRules | nul
       current: months.every((m) => covered.has(m)) ? cur.customerCount : null,
       previous: previousMonths.every((m) => covered.has(m)) ? new Set(invoices.filter((inv) => previousMonths.includes(inv.date.slice(0, 7))).map((inv) => inv.customer)).size : null,
     },
+    launches: cur.launches && prev.launches ? (() => {
+      const current = Object.fromEntries(months.map((m) => [m, covered.has(m) ? cur.launches!.byMonth[m] : null]));
+      const previous = Object.fromEntries(months.map((m) => { const pm = shiftYear(m, -1); return [m, covered.has(pm) ? prev.launches!.byMonth[pm] : null]; }));
+      const total = (r: Record<string, number | null>) => (Object.values(r).some((v) => v === null) ? null : Object.values(r).reduce<number>((t, v) => t + v!, 0));
+      return { current, previous, currentTotal: total(current), previousTotal: total(previous) };
+    })() : null,
     uncovered: { current: months.filter((m) => !covered.has(m)), previous: previousMonths.filter((m) => !covered.has(m)), previousFullYear: fullPrevious.filter((m) => !covered.has(m)) },
   };
 }

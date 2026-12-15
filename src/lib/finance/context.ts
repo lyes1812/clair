@@ -73,19 +73,27 @@ export async function loadFinanceContext(slug: string, query: FinanceQuery) {
       if (d.length <= 50) values[c] = d.map((x) => x.value);
     }
     const s = sales?.summary;
+    // À dates constantes : la période s'arrête au dernier mois couvert par un fichier de factures (ex. novembre quand les
+    // factures vont jusqu'au 27/11) ; les mois suivants ne sont ni zéro ni n.d. en bloc, ils sont simplement hors période.
+    const covered = coveredMonths(sales?.files.map((f) => f.summary) ?? []);
+    const lastCovered = shownMonths.filter((m) => covered.has(m)).pop();
+    const salesMonths = lastCovered ? shownMonths.filter((m) => m <= lastCovered) : shownMonths;
+    const cutAfter = lastCovered && salesMonths.length < shownMonths.length ? lastCovered : null;
     revenue = {
+      cutAfter,
       ledger: sales && s ? { filename: sales.filename, appliedAt: sales.appliedAt?.toISOString() ?? null, invoiceCount: sales.invoices.length, firstDate: s.firstDate, lastDate: s.lastDate, anomalies: s.anomalies, anomalyCount: s.anomalyCount,
         files: sales.files.map((f) => ({ filename: f.filename, invoiceCount: f.invoiceCount, firstDate: f.summary.firstDate, lastDate: f.summary.lastDate })) } : null,
-      comparison: sales ? compareRevenue(sales.invoices, salesRules?.value ?? null, shownMonths, coveredMonths(sales.files.map((f) => f.summary))) : null,
-      report: sales ? buildRevenue(sales.invoices, salesRules?.value ?? null, shownMonths) : null,
+      comparison: sales ? compareRevenue(sales.invoices, salesRules?.value ?? null, salesMonths, covered) : null,
+      report: sales ? buildRevenue(sales.invoices, salesRules?.value ?? null, salesMonths) : null,
       rules: salesRules ? { value: salesRules.value, updatedAt: salesRules.updatedAt.toISOString() } : null,
       columns, values,
-      rates: sales ? commissionRates(sales.invoices, salesRules?.value ?? null, shownMonths) : null,
-      runoff: sales ? portfolioRunoff(sales.invoices, salesRules?.value ?? null, shownMonths) : null,
+      rates: sales ? commissionRates(sales.invoices, salesRules?.value ?? null, salesMonths) : null,
+      runoff: sales ? portfolioRunoff(sales.invoices, salesRules?.value ?? null, salesMonths) : null,
     };
   }
   return {
     revenue,
+    revenueSettings: isRevenue && query.reglages === "1",
     slug, workspaceName: workspaceDisplayName(workspace), workspaceId: workspace.id,
     year, years, from, to, view, months: months.filter((m) => m >= from && m <= to), actuals, previous, selectedPlan, projection, selectedBudget, budgetMonths,
     plans, mappings: settings.mappings, revision: settings.revision, source,

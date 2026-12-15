@@ -70,3 +70,4 @@
 .finance-table td.trend-good, .finance-table td.trend-bad { font-weight: 600; }
 .finance-table td.trend-good { color: color-mix(in srgb, var(--good) 85%, #000); }
 .finance-table td.trend-bad { color: var(--bad); }
+.revenue-theme { display: contents; }
