@@ -132,7 +132,7 @@ const UPLOAD_KINDS = {
   // Factures clients : un export de facturation par dépôt, il remplace le précédent à l'application.
   sales: {
     maxFiles: SALES_MAX_FILES, maxBytes: SALES_MAX_BYTES, maxLabel: "20 Mo",
-    run: (workspaceId: string, uploads: { filename: string; bytes: Uint8Array }[], actor: string) => importSalesFiles(workspaceId, uploads, actor),
+    run: (workspaceId: string, uploads: { filename: string; bytes: Uint8Array }[], actor: string, form: FormData) => importSalesFiles(workspaceId, uploads, actor, { complement: form.get("complement") === "on" }),
     isError: (e: unknown) => e instanceof SalesError,
   },
 } as const;

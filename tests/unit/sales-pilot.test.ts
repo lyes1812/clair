@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parseSalesFile } from "@/lib/sales/parser";
 import { compareRevenue, coveredMonths, parseSalesRules, salesRulesFromForm, suggestPilotLine, type SalesRules } from "@/lib/sales/revenue";
 import { buildPilot, parseActivity } from "@/lib/sales/pilot";
+import { buildContributors } from "@/lib/sales/contributors";
 import type { Runoff } from "@/lib/sales/insights";
 import { SALES_RULES, priorXlsx, salesCsv } from "@/lib/sales/fixture";
 
@@ -10,6 +11,7 @@ import { SALES_RULES, priorXlsx, salesCsv } from "@/lib/sales/fixture";
 //   Pénalités → Divers / sans activité ; Sponsor → Partenariats / sans activité ; F-006 (avoir) n'a pas de ligne.
 //   Catégories janvier-février 2026 : Dons 160 ; Crédit 800 ; Gestion 25 ; Partenariats 0 ; Divers 40 ; Non ventilé −100.
 //   Somme 925 = CA HT total.
+//   Une catégorie à laquelle aucune ligne n'est rattachée (Transactions ici) n'apparaît pas : ni zéro, ni n.d.
 //   Débloqué (factures de collecte émises au déblocage) : F-001 10 000 + F-003 2 000 = 12 000 ;
 //   net versé = (10 000 − 960) + (2 000 − 192) = 10 848 ; crédit 10 000 / 9 040 ; dons 2 000 / 1 808.
 //   Taux effectif : crédit 800 / 10 000 = 8,00 % ; dons 160 / 2 000 = 8,00 %.
@@ -149,5 +151,39 @@ describe("mises en service par ligne, N et N-1", () => {
     expect(credit.volume!.currentTotal.cents).toBe(1_000_000);
     expect(credit.volume!.previousTotal.cents).toBe(800_000);
     expect(dons.volume!.previousTotal.cents).toBe(100_000);
+  });
+});
+
+// Top contributeurs, cas écrit à la main (factures construites ici, euros HT) :
+//   Crédit frais de services (catégorie crédit) 2026 : A 300 + A 100 = 400, B 250, C 50 ; 2025 : B 500, A 200.
+//   Rangs 2026 : A 1, B 2, C 3 ; rangs 2025 : B 1, A 2, C absent. Total 2026 700 (A 57,1 %), 2025 700.
+//   La facture de frais de gestion de A (900) est d'une autre catégorie : exclue du classement crédit.
+describe("top contributeurs", () => {
+  const inv = (date: string, customer: string, ht: number, type: string) => ({ line: 1, number: `${customer}-${date}`, date, customer, htCents: ht * 100, vatCents: null, ttcCents: null, attributes: { type_de_facture: type, type_de_collecte: type === "Collect" ? "Lending" : "" } });
+  const rules: SalesRules = { ...PILOT, lines: [
+    { label: "Crédit frais de services", when: [{ column: "type_de_facture", value: "Collect" }], volume: true },
+    { label: "Crédit frais de gestion", when: [{ column: "type_de_facture", value: "DebitTerm" }], volume: false },
+  ] as SalesRules["lines"], pilot: { releasedAtInvoice: false, lines: [
+    { label: "Crédit frais de services", category: "credit", activity: "credit" },
+    { label: "Crédit frais de gestion", category: "gestion", activity: "credit" },
+  ] } };
+  const invoices = [
+    inv("2026-01-05", "A", 300, "Collect"), inv("2026-02-05", "A", 100, "Collect"), inv("2026-01-09", "B", 250, "Collect"), inv("2026-02-09", "C", 50, "Collect"),
+    inv("2026-01-20", "A", 900, "DebitTerm"), inv("2025-01-05", "B", 500, "Collect"), inv("2025-02-05", "A", 200, "Collect"), inv("2025-06-05", "Z", 999, "Collect"),
+  ];
+  const cov = coveredMonths([{ firstDate: "2025-01-01", lastDate: "2026-02-28" }]);
+  it("classe les clients d'une catégorie, N contre N-1 aux mêmes mois", () => {
+    const r = buildContributors({ invoices, rules, months: MONTHS, covered: cov, categories: ["credit"], top: 10 });
+    expect(r && r.rankings).not.toBeNull();
+    const k = r!.rankings![0];
+    expect(k.lines).toEqual(["Crédit frais de services"]);
+    expect(k.rows.map((x) => [x.customer, x.currentCents, x.previousCents, x.currentRank, x.previousRank])).toEqual([["A", 40000, 20000, 1, 2], ["B", 25000, 50000, 2, 1], ["C", 5000, 0, 3, null]]);
+    expect([k.currentTotal, k.previousTotal, k.currentCount, k.previousCount]).toEqual([70000, 70000, 3, 2]);
+    expect(k.rows[0].share).toBeCloseTo(400 / 700, 6);
+    expect(buildContributors({ invoices, rules, months: MONTHS, covered: cov, categories: ["credit"], top: 2 })!.rankings![0].rows).toHaveLength(2);
+  });
+  it("refuse de comparer si un mois N-1 n'est pas couvert", () => {
+    const r = buildContributors({ invoices, rules, months: MONTHS, covered: coveredMonths([{ firstDate: "2026-01-01", lastDate: "2026-02-28" }]), categories: ["credit"], top: 10 });
+    expect(r!.rankings).toBeNull();
   });
 });

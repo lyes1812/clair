@@ -38,6 +38,7 @@ export const REVENUE_CATEGORIES = [
   { id: "gestion", label: "Gestion" },
   { id: "partenariats", label: "Partenariats" },
   { id: "divers", label: "Divers" },
+  { id: "transactions", label: "Transactions" },
 ] as const;
 export type RevenueCategory = typeof REVENUE_CATEGORIES[number]["id"];
 /** Activité sous-jacente (filtre du tableau de bord), distincte de la nature du revenu. */
@@ -58,6 +59,7 @@ export function suggestPilotLine(label: string): PilotLine {
   if (/gestion|debit ?term|echeance/.test(k)) return { label, category: "gestion", activity: "credit" };
   if (/credit|pret|lending/.test(k)) return { label, category: "credit", activity: "credit" };
   if (/sponsor|partenaria|mecenat/.test(k)) return { label, category: "partenariats", activity: null };
+  if (/transaction|contribution/.test(k)) return { label, category: "transactions", activity: null };
   if (/penalit|divers/.test(k)) return { label, category: "divers", activity: null };
   return { label, category: null, activity: null };
 }

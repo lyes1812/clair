@@ -165,7 +165,7 @@ export const GLOSSARY_VENTES: GlossaryEntry[] = [
     term: "Catégorie de revenu",
     family: FAMILY,
     formula: "CA d'une catégorie = CA HT des lignes d'activité rattachées à cette catégorie ; la somme des catégories est égale au CA total",
-    definition: "Dons, Crédit, Gestion, Partenariats, Divers : chaque ligne d'activité est rattachée à une catégorie dans les réglages. Une ligne non rattachée, ou une facture qu'aucune ligne ne classe, reste « Non ventilé » : rien n'est réparti par défaut. La catégorie (nature du revenu) est distincte de l'activité (dons, crédit) qui sert de filtre.",
+    definition: "Dons, Crédit, Gestion, Partenariats, Divers, Transactions : chaque ligne d'activité est rattachée à une catégorie dans les réglages. Une ligne non rattachée, ou une facture qu'aucune ligne ne classe, reste « Non ventilé » : rien n'est réparti par défaut. La catégorie (nature du revenu) est distincte de l'activité (dons, crédit) qui sert de filtre.",
     see: [VENTES_TERMS.ligneActivite],
   },
 ];

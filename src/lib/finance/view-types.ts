@@ -1,3 +1,4 @@
+import type { Contributors } from "@/lib/sales/contributors";
 import type { RateLine, Runoff } from "@/lib/sales/insights";
 import type { SourceResolution } from "@/lib/sources";
 import type { RevenueComparison, RevenueReport, SalesRules } from "@/lib/sales/revenue";
@@ -34,6 +35,8 @@ export type FinanceRevenue = {
   runoff?: Runoff | null;
   /** Tableau de bord de pilotage (six cartes, quatre graphiques) ; null : aucune facture. */
   pilot?: PilotDashboard | null;
+  /** Top contributeurs par catégorie, N contre N-1 ; null : aucune facture ou réglages du tableau de bord absents. */
+  contributors?: Contributors | null;
   /** Le tableau de bord montre les factures fictives de démonstration (aucun fichier en vigueur dans l'espace). */
   demo?: boolean;
   activity?: ActivityFilter;

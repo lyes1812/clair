@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parseSalesFile } from "@/lib/sales/parser";
 import { attr, buildRevenue, classify, compareRevenue, coveredMonths, parseSalesRules, salesRulesFromForm, SalesRulesError } from "@/lib/sales/revenue";
 import { commissionRates } from "@/lib/sales/insights";
-import { overlaps } from "@/lib/sales/import";
+import { overlaps, sameKind } from "@/lib/sales/import";
 import { mergeSummaries, type SalesFileInForce } from "@/lib/sales/store";
 import { PRIOR_ROWS, SALES_RULES, priorXlsx, salesCsv } from "@/lib/sales/fixture";
 
@@ -184,5 +184,14 @@ describe("plusieurs fichiers en vigueur", () => {
     const m = mergeSummaries([file("2025-01-10", "2025-12-31", 100, ["Echeance", "Encours de projet"]), file("2026-01-15", "2026-11-30", 200, ["echeance", "somme"])]);
     expect(m).toMatchObject({ invoiceCount: 4, htCents: 300, firstDate: "2025-01-10", lastDate: "2026-11-30", anomalyCount: 2, months: ["2025-01", "2026-01"] });
     expect(m.profile!.attributes).toEqual(["Echeance", "Encours de projet", "somme"]);
+  });
+});
+
+describe("revenus complémentaires", () => {
+  it("ne remplacent que des fichiers de même nature", () => {
+    expect(sameKind({}, false)).toBe(true);
+    expect(sameKind({}, true)).toBe(false);
+    expect(sameKind({ complement: true }, true)).toBe(true);
+    expect(sameKind({ complement: true }, false)).toBe(false);
   });
 });

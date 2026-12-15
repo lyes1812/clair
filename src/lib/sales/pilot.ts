@@ -7,7 +7,7 @@ import { commissionRates, type Runoff } from "./insights";
 // Tableau de bord de pilotage du chiffre d'affaires (six cartes, quatre graphiques), calculé sur les factures en vigueur et les
 // réglages de l'espace. Ce que les factures ne disent pas (budget absent, dossiers en attente, financeurs FCT) reste n.d. avec
 // sa raison : rien n'est déduit ni réparti par défaut.
-// - Activité (dons / crédit) et nature du revenu (Dons, Crédit, Gestion, Partenariats, Divers) sont deux axes distincts, tous
+// - Activité (dons / crédit) et nature du revenu (Dons, Crédit, Gestion, Partenariats, Divers, Transactions) sont deux axes distincts, tous
 //   deux saisis ligne par ligne dans les réglages. Une ligne sans catégorie est « Non ventilé » ; une ligne sans activité est
 //   exclue d'un filtre d'activité et comptée à part.
 // - Financement débloqué : seulement si l'espace déclare que les factures des lignes comptées dans le volume sont émises au
@@ -175,7 +175,7 @@ export function buildPilot(input: PilotInput): PilotDashboard | null {
     count: rows.reduce((t, r) => t + r.count, 0),
   });
   const categories: CategoryRow[] = rep.lines
-    ? [...REVENUE_CATEGORIES.map((c) => merge(c.id, c.label, rowsOf((r, l) => l !== null && catOf(l) === c.id))), merge("non-ventile", "Non ventilé", rowsOf((r, l) => l === null || catOf(l) === null))]
+    ? [...REVENUE_CATEGORIES.filter((c) => rules?.pilot?.lines.some((l) => l.category === c.id)).map((c) => merge(c.id, c.label, rowsOf((r, l) => l !== null && catOf(l) === c.id))), merge("non-ventile", "Non ventilé", rowsOf((r, l) => l === null || catOf(l) === null))]
     : [{ id: "non-ventile", label: "Non ventilé", months: rep.ht.months, total: rep.ht.total, count: rep.ht.count }];
   const catTotal = sumCells(categories.map((c) => c.total));
   const reconciled = catTotal.cents === null || rep.ht.total.cents === null ? null : catTotal.cents === rep.ht.total.cents;

@@ -10,6 +10,7 @@ import type { FinanceViewProps } from "@/lib/finance/view-types";
 import { VENTES_TERMS } from "@/lib/glossary/ventes";
 import { ACTIVITIES, MAX_ALIASES, MAX_CONDITIONS, MAX_RULE_LINES, MAX_SERIES_COLORS, REVENUE_CATEGORIES, sameColumn, suggestPilotLine, type ChartColors, type CompareRow, type RevenueComparison, type RevenueReport, type RevenueRow, type SalesLineRule } from "@/lib/sales/revenue";
 import type { RateLine, Runoff } from "@/lib/sales/insights";
+import type { Contributors } from "@/lib/sales/contributors";
 import { ActionForm } from "../studio-rh/hypotheses/ActionForm";
 import { Tile } from "../studio-rh/masse-salariale/components";
 
@@ -299,8 +300,8 @@ export function themeStyle(colors: ChartColors | undefined): CSSProperties | und
   if (colors.down) vars["--bad"] = colors.down;
   if (colors.current) vars["--year-current"] = colors.current;
   if (colors.previous) vars["--year-previous"] = colors.previous;
-  // Tableau de bord : les catégories de revenu prennent les séries dans l'ordre Dons, Crédit, Gestion, Partenariats, Divers.
-  ["dons", "credit", "gestion", "partenariats", "divers"].forEach((k, i) => { if (colors.series[i]) vars[`--cat-${k}`] = colors.series[i]; });
+  // Tableau de bord : les catégories de revenu prennent les séries dans l'ordre Dons, Crédit, Gestion, Partenariats, Divers, Transactions.
+  ["dons", "credit", "gestion", "partenariats", "divers", "transactions"].forEach((k, i) => { if (colors.series[i]) vars[`--cat-${k}`] = colors.series[i]; });
   // L'année en cours colore aussi la valeur principale et la mini-courbe des cartes.
   if (colors.current) vars["--blue"] = colors.current;
   return vars as CSSProperties;
@@ -370,7 +371,7 @@ function RulesForm({ p }: { p: FinanceViewProps }) {
     <h3>Couleurs des graphiques (facultatif)</h3>
     <p className="desc">Charte de l&apos;espace pour cet onglet, en #RRGGBB. Laisse vide pour garder les couleurs de Clair. Sans couleur d&apos;année, l&apos;année précédente reste grise.</p>
     <div className="inline-form" data-testid="sales-rules-colors">
-      <div className="field-row"><label htmlFor="sales-color-series">Séries, dans l&apos;ordre : Dons, Crédit, Gestion, Partenariats, Divers ({MAX_SERIES_COLORS} au plus)</label><input className="input" id="sales-color-series" name="colorSeries" defaultValue={colors?.series.join(", ") ?? ""} placeholder="#RRGGBB, #RRGGBB…" maxLength={80} /></div>
+      <div className="field-row"><label htmlFor="sales-color-series">Séries, dans l&apos;ordre : Dons, Crédit, Gestion, Partenariats, Divers, Transactions ({MAX_SERIES_COLORS} au plus)</label><input className="input" id="sales-color-series" name="colorSeries" defaultValue={colors?.series.join(", ") ?? ""} placeholder="#RRGGBB, #RRGGBB…" maxLength={80} /></div>
       <div className="field-row"><label htmlFor="sales-color-up">Hausse</label><input className="input" id="sales-color-up" name="colorUp" defaultValue={colors?.up ?? ""} placeholder="#RRGGBB" maxLength={7} /></div>
       <div className="field-row"><label htmlFor="sales-color-current">Année en cours</label><input className="input" id="sales-color-current" name="colorCurrent" defaultValue={colors?.current ?? ""} placeholder="#RRGGBB" maxLength={7} /></div>
       <div className="field-row"><label htmlFor="sales-color-previous">Année précédente</label><input className="input" id="sales-color-previous" name="colorPrevious" defaultValue={colors?.previous ?? ""} placeholder="#RRGGBB" maxLength={7} /></div>
@@ -405,6 +406,32 @@ export function RevenueSettings({ p }: { p: FinanceViewProps }) {
   </section>;
 }
 
+function ContributorsSection({ k }: { k: Contributors }) {
+  const label = (id: string) => REVENUE_CATEGORIES.find((c) => c.id === id)?.label ?? id;
+  const share = (v: number | null) => (v === null ? "n.d." : `${(v * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`);
+  return <section className="panel finance-section" data-testid="revenue-contributors">
+    <h2>Top contributeurs {k.year} et {k.year - 1}</h2>
+    <p className="desc">Clients classés par CA HT sur les mêmes mois des deux années ; rang de l&apos;année précédente entre parenthèses.</p>
+    {k.rankings === null ? <p className="notice">n.d. — {k.reason}</p> : <div className="revenue-launch-lines">{k.rankings.map((g) => <div key={g.category}>
+      <h3>{label(g.category)}{g.lines.length ? ` (${g.lines.join(", ")})` : ""}</h3>
+      {!g.lines.length ? <p className="notice">n.d. — aucune ligne d&apos;activité rangée dans cette catégorie (Réglages du chiffre d&apos;affaires).</p>
+        : !g.rows.length ? <p className="notice">Aucune facture {k.year} sur ces mois.</p>
+        : <div className="table-wrap scroll" tabIndex={0} role="region" aria-label={`Top contributeurs ${label(g.category)}`}>
+          <table className="data-table sticky sticky-first finance-table" data-testid={`revenue-contributors-${g.category}`}>
+            <thead><tr><th scope="col">Rang</th><th scope="col">Client</th><th scope="col" className="num">CA HT {k.year}</th><th scope="col" className="num">CA HT {k.year - 1}</th><th scope="col" className="num">Écart</th><th scope="col" className="num">Part {k.year}</th></tr></thead>
+            <tbody>
+              {g.rows.map((x) => { const d = x.currentCents - x.previousCents; return <tr key={x.customer}>
+                <td>{x.currentRank} <span className="muted">({x.previousRank ?? "nouveau"})</span></td><th scope="row">{x.customer}</th>
+                <td className="num">{euros(x.currentCents)}</td><td className="num">{x.previousRank === null ? "—" : euros(x.previousCents)}</td>
+                <td className={`num ${d > 0 ? "trend-good" : d < 0 ? "trend-bad" : ""}`}>{euros(d)}</td><td className="num">{share(x.share)}</td></tr>; })}
+              <tr className="finance-result"><td /><th scope="row">Total catégorie ({g.currentCount} clients en {k.year}, {g.previousCount} en {k.year - 1})</th><td className="num">{euros(g.currentTotal)}</td><td className="num">{euros(g.previousTotal)}</td><td className="num">{euros(g.currentTotal - g.previousTotal)}</td><td /></tr>
+            </tbody>
+          </table>
+        </div>}
+    </div>)}</div>}
+  </section>;
+}
+
 export function RevenueView({ p }: { p: FinanceViewProps }) {
   const r = p.revenue;
   const salesHref = `/e/${p.slug}/donnees/sales`;
@@ -424,6 +451,7 @@ export function RevenueView({ p }: { p: FinanceViewProps }) {
     {r.cutAfter ? <p className="notice" data-testid="revenue-cut">Période arrêtée à {formatMonth(r.cutAfter)}, dernier mois couvert par les factures en vigueur : les deux années sont comparées à dates constantes.</p> : null}
     <RevenueBoard p={p} b={{ c: r.comparison ?? null, budget, budgetName: p.selectedBudget?.name ?? null }} />
     <LaunchesSection p={p} rep={rep} c={r.comparison ?? null} />
+    {r.contributors ? <ContributorsSection k={r.contributors} /> : null}
 
     {r.rates ? <RatesSection p={p} rates={r.rates} months={months} /> : null}
     {r.runoff ? <RunoffSection p={p} o={r.runoff} /> : null}

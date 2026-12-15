@@ -49,7 +49,7 @@ export default async function SalesPage({ params, searchParams }: { params: Prom
         <h2>Factures en vigueur</h2>
         {ledger ? (
           <>
-            {ledger.files.length > 1 ? <ul className="desc" data-testid="sales-files-in-force">{ledger.files.map((f) => <li key={f.syncId}>{f.filename} · {f.invoiceCount} facture(s) du {formatDate(f.summary.firstDate)} au {formatDate(f.summary.lastDate)} · CA HT {formatEuros(f.summary.htCents)}</li>)}</ul> : null}
+            {ledger.files.length > 1 ? <ul className="desc" data-testid="sales-files-in-force">{ledger.files.map((f) => <li key={f.syncId}>{f.filename}{f.summary.complement ? " (revenus complémentaires)" : ""} · {f.invoiceCount} facture(s) du {formatDate(f.summary.firstDate)} au {formatDate(f.summary.lastDate)} · CA HT {formatEuros(f.summary.htCents)}</li>)}</ul> : null}
             <p className="desc" data-testid="sales-in-force">{ledger.filename} · {ledger.invoices.length} facture(s) du {formatDate(ledger.summary.firstDate)} au {formatDate(ledger.summary.lastDate)} · CA HT {formatEuros(ledger.summary.htCents)} · <a href={`/e/${slug}/studio-finance?vue=revenue`}>Ouvrir le chiffre d&apos;affaires</a></p>
             {ledger.summary.profile && <SalesProfileLine profile={ledger.summary.profile} />}
             <SalesAnomalies anomalies={ledger.summary.anomalies} count={ledger.summary.anomalyCount} />

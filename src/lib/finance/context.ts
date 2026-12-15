@@ -1,3 +1,4 @@
+import { buildContributors } from "@/lib/sales/contributors";
 import { project } from "@/lib/budget/engine";
 import { getScenario, listScenarios } from "@/lib/budget/store";
 import { loadCompta } from "@/lib/payroll/context";
@@ -78,7 +79,7 @@ export async function loadFinanceContext(slug: string, query: FinanceQuery) {
     const s = sales?.summary;
     // À dates constantes : la période s'arrête au dernier mois couvert par un fichier de factures (ex. novembre quand les
     // factures vont jusqu'au 27/11) ; les mois suivants ne sont ni zéro ni n.d. en bloc, ils sont simplement hors période.
-    const covered = coveredMonths(sales?.files.map((f) => f.summary) ?? []);
+    const covered = coveredMonths(sales?.files.filter((f) => !f.summary.complement).map((f) => f.summary) ?? []);
     const lastCovered = shownMonths.filter((m) => covered.has(m)).pop();
     const salesMonths = lastCovered ? shownMonths.filter((m) => m <= lastCovered) : shownMonths;
     const cutAfter = lastCovered && salesMonths.length < shownMonths.length ? lastCovered : null;
@@ -96,6 +97,7 @@ export async function loadFinanceContext(slug: string, query: FinanceQuery) {
     }
     revenue = {
       pilot, demo, activity, tab: query.ca === "analyses" ? "analyses" : "pilotage",
+      contributors: sales ? buildContributors({ invoices: sales.invoices, rules: salesRules?.value ?? null, months: salesMonths, covered, categories: ["credit", "dons", "partenariats"], top: 10 }) : null,
       cutAfter,
       ledger: sales && s ? { filename: sales.filename, appliedAt: sales.appliedAt?.toISOString() ?? null, invoiceCount: sales.invoices.length, firstDate: s.firstDate, lastDate: s.lastDate, anomalies: s.anomalies, anomalyCount: s.anomalyCount,
         files: sales.files.map((f) => ({ filename: f.filename, invoiceCount: f.invoiceCount, firstDate: f.summary.firstDate, lastDate: f.summary.lastDate })) } : null,

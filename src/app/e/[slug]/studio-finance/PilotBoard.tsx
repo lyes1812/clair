@@ -24,7 +24,7 @@ const short = (m: string) => ABBR[Number(m.slice(5, 7)) - 1];
 
 /** Couleur stable de chaque catégorie de revenu (même couleur dans tous les graphiques). */
 export const CATEGORY_COLOR: Record<CategoryRow["id"], string> = {
-  dons: "var(--cat-dons)", credit: "var(--cat-credit)", gestion: "var(--cat-gestion)", partenariats: "var(--cat-partenariats)", divers: "var(--cat-divers)", "non-ventile": "var(--cat-non-ventile)",
+  dons: "var(--cat-dons)", credit: "var(--cat-credit)", gestion: "var(--cat-gestion)", partenariats: "var(--cat-partenariats)", divers: "var(--cat-divers)", transactions: "var(--cat-transactions)", "non-ventile": "var(--cat-non-ventile)",
 };
 const ACTIVITY_LABEL = { dons: "Dons", credit: "Crédit" } as const;
 
