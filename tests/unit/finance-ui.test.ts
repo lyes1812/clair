@@ -245,8 +245,9 @@ describe("Studio Finance › Chiffre d'affaires — factures fictives", () => {
     // Mise en page tableau de bord : barres de répartition, part du top 10, tableaux repliés mais présents.
     expect(value).toContain('data-testid="revenue-geo-share"');
     expect(value).toContain('data-testid="revenue-volume-share"');
-    expect(value).toContain('data-testid="revenue-customers-bars"');
-    expect(value).toContain('data-testid="revenue-kpi-growth"');
+    // Analyses sans doublon de la Synthèse : ni top 10 mélangé ni étiquettes KPI.
+    expect(value).not.toContain('data-testid="revenue-customers-bars"');
+    expect(value).not.toContain('data-testid="revenue-kpi-growth"');
     expect(value).toContain('class="revenue-detail"');
     // Listes de colonnes marquées pour garder la valeur enregistrée après l'envoi (React remet les formulaires à zéro).
     expect(settings).toMatch(/name="volumeColumn"[^>]*data-keep/);
@@ -292,16 +293,8 @@ describe("Studio Finance › Chiffre d'affaires — factures fictives", () => {
     expect(compare).toContain('data-money-cents="22500"');
     expect(compare).toContain("+32,1 %");
     expect(compare).toContain("n.d.");
-    expect(value).toContain('data-testid="revenue-compare-chart"');
-    // Étiquettes : la croissance (+32,1 %) porte une flèche vers le haut verte ; écart au budget présent ; jauge et donut présents.
-    expect(value).toMatch(/data-testid="revenue-kpi-growth"[\s\S]*?class="revenue-trend big"><b class="trend-good">▲ <\/b>\+32,1 %/);
-    expect(value).toContain('data-testid="revenue-kpi-budget"');
-    expect(value).toContain('data-testid="revenue-gauge"');
-    expect(value).toContain('data-testid="revenue-gauge-foot"');
-    expect(value).toContain('data-testid="revenue-lines-donut"');
-    // Pont 700,00 → 925,00 : la somme des écarts par ligne (+200 +80 +5 +40 −100) vaut l'écart total ; cumul N et N-1.
-    expect(value).toContain('data-testid="revenue-compare-bridge"');
-    expect(value).toContain('data-testid="revenue-compare-cumul"');
+    // Analyses : plus de jauge, d'étiquettes KPI, de courbe ni de pont (ils sont dans la Synthèse).
+    for (const id of ["revenue-compare-chart", "revenue-kpi-growth", "revenue-kpi-budget", "revenue-gauge", "revenue-lines-donut", "revenue-compare-bridge", "revenue-compare-cumul"]) expect(value).not.toContain(`data-testid="${id}"`);
     // Source affichée : les factures clients du back-office, pas la source comptable ; plus de bandeau technique des fichiers.
     expect(value).toContain('data-testid="source-badge-sales"');
     expect(value).not.toContain('data-testid="revenue-source"');
@@ -344,8 +337,9 @@ describe("Studio Finance › Chiffre d'affaires — factures fictives", () => {
     expect(html({ view: "revenue", revenue, revenueSettings: true })).toMatch(/name="alias-0-from"[^>]*data-keep/);
     expect(html({ view: "revenue", revenue, canAdmin: false, revenueSettings: true })).toContain("« Encours de projet » lue comme « somme »");
     // Sans lignes d'activité, le pont est n.d. avec sa raison.
-    const noLines = html({ view: "revenue", revenue: { ...revenue, comparison: { ...revenue.comparison!, lines: null } } });
-    expect(noLines).toContain('data-testid="revenue-compare-bridge-nd"');
+    const noLines = html({ view: "revenue", revenue: { ...revenue, tab: "synthese" as const, comparison: { ...revenue.comparison!, lines: null } } });
+    expect(noLines).toContain('data-testid="synthesis-bridge"');
+    expect(noLines).not.toContain('data-testid="synthesis-bridge-chart"');
   });
 });
 
