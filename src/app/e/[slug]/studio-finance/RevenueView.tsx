@@ -1,6 +1,6 @@
 import { Money } from "@/components/Money";
 import { GlossaryLink } from "@/components/GlossaryLink";
-import { BarChart, LineChart, RateStrip } from "@/components/charts";
+import { BarChart, LineChart, RateStrip, WaterfallChart } from "@/components/charts";
 import { unitFormat } from "@/components/charts/units";
 import { formatDate, formatMonth } from "@/lib/dates";
 import { formatEuros } from "@/lib/money";
@@ -131,6 +131,11 @@ function ComparisonSection({ p, c }: { p: FinanceViewProps; c: RevenueComparison
   const head = <tr><th scope="col">Ligne d&apos;activité</th><th scope="col" className="num">{c.year}</th><th scope="col" className="num">{c.previousYear} (mêmes mois)</th><th scope="col" className="num">Écart</th><th scope="col" className="num">Écart %</th><th scope="col" className="num">{c.previousYear} complet</th></tr>;
   const line = (r: CompareRow, total = false) => <tr key={r.key} className={total ? "finance-result" : undefined}><th scope="row">{r.label}</th><td className="num"><Amount cell={r.currentTotal} /></td><td className="num"><Amount cell={r.previousTotal} /></td><td className="num"><Amount cell={r.gap} signed /></td><td className="num">{pctText(r.gapShare)}</td><td className="num"><Amount cell={r.previousFullYear} /></td></tr>;
   const shortMonths = months.map((m) => formatMonth(m).split(" ")[0]);
+  // Cumul à date : interrompu (null) dès le premier mois n.d., jamais prolongé.
+  const cumul = (cells: Record<string, FinanceCell>) => { let t: number | null = 0; return months.map((m) => (t = t === null || cells[m].cents === null ? null : t + cells[m].cents!)); };
+  // Pont N-1 → N : seulement si chaque ligne est connue sur les deux années (sinon la somme des marches ne vaudrait pas l'écart).
+  const bridge = c.lines && c.total.previousTotal.cents !== null && c.total.currentTotal.cents !== null && c.lines.every((l) => l.gap.cents !== null)
+    ? { start: c.total.previousTotal.cents, end: c.total.currentTotal.cents, steps: c.lines.filter((l) => l.gap.cents !== 0).map((l) => ({ label: l.label, value: l.gap.cents! })) } : null;
   return <section className="panel finance-section" data-testid="revenue-compare">
     <h2>Comparaison avec {c.previousYear}<GlossaryLink slug={p.slug} term={VENTES_TERMS.comparaison} /></h2>
     <p className="desc">Mêmes mois des deux années ({period}), mêmes correspondances. Les montants {c.previousYear} viennent des fichiers de factures en vigueur ; un mois qu&apos;aucun fichier ne couvre est n.d.</p>
@@ -143,7 +148,18 @@ function ComparisonSection({ p, c }: { p: FinanceViewProps; c: RevenueComparison
         compare={<span className="tile-foot">{c.volume ? <>{c.previousYear} mêmes mois : <Amount cell={c.volume.previousTotal} /> · {pctText(c.volume.gapShare)}</> : "aucune colonne de volume choisie"}</span>} />
       <Tile testid="revenue-compare-full" label={`CA HT ${c.previousYear} complet`} value={<Amount cell={c.total.previousFullYear} />} nd={c.total.previousFullYear.cents === null} ndLong compare={<span className="tile-foot">douze mois, pour mémoire</span>} />
     </dl>
-    <BarChart testid="revenue-compare-chart" label={`Chiffre d'affaires HT par mois, ${c.year} et ${c.previousYear}`} categories={shortMonths} categoryTitles={months.map(formatMonth)} unit="eur" mode="grouped"
+    <div className="revenue-duo">
+      {bridge ? <WaterfallChart testid="revenue-compare-bridge" title={`Du CA ${c.previousYear} au CA ${c.year} (mêmes mois)`} label={`Passage du chiffre d'affaires HT ${c.previousYear} au chiffre d'affaires HT ${c.year} par ligne d'activité`}
+        startLabel={`CA ${c.previousYear}`} endLabel={`CA ${c.year}`} start={bridge.start} end={bridge.end} steps={bridge.steps} unit="eur" note="Chaque barre est l'écart d'une ligne d'activité entre les deux années, sur les mêmes mois." />
+        : <p className="notice" data-testid="revenue-compare-bridge-nd">n.d. — pont {c.previousYear} → {c.year} incalculable : {c.lines ? "un montant de la période est n.d." : "aucune correspondance de lignes d'activité."}</p>}
+      <LineChart testid="revenue-compare-cumul" title="CA HT cumulé depuis le début de la période" label={`Chiffre d'affaires HT cumulé, ${c.year} et ${c.previousYear}`} categories={shortMonths} categoryTitles={months.map(formatMonth)} unit="eur" zero
+        series={[
+          { key: "previous", name: String(c.previousYear), dashed: true, color: "var(--chart-4)", values: cumul(c.total.previous), reasons: months.map((m) => c.total.previous[m].reason) },
+          { key: "current", name: String(c.year), area: true, color: "var(--chart-1)", values: cumul(c.total.current), reasons: months.map((m) => c.total.current[m].reason) },
+        ]}
+        note="Un mois n.d. interrompt la courbe : le cumul n'est pas prolongé au-delà." />
+    </div>
+    <BarChart testid="revenue-compare-chart" title="Mois par mois" label={`Chiffre d'affaires HT par mois, ${c.year} et ${c.previousYear}`} categories={shortMonths} categoryTitles={months.map(formatMonth)} unit="eur" mode="grouped"
       series={[
         { key: "previous", name: String(c.previousYear), color: "var(--chart-4)", values: months.map((m) => c.total.previous[m].cents), reasons: months.map((m) => c.total.previous[m].reason) },
         { key: "current", name: String(c.year), color: "var(--chart-1)", values: months.map((m) => c.total.current[m].cents), reasons: months.map((m) => c.total.current[m].reason) },
