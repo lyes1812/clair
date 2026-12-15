@@ -712,7 +712,7 @@ export function RevenueSynthesis({ p }: { p: FinanceViewProps }) {
             series={[{ key: "current", name: `Réel ${c.year}`, color: YEAR_CURRENT, values: months.map((m) => c.total.current[m].cents), reasons: months.map((m) => c.total.current[m].reason) },
               { key: "previous", name: `Réel ${c.previousYear}`, color: YEAR_PREVIOUS, values: months.map((m) => c.total.previous[m].cents), reasons: months.map((m) => c.total.previous[m].reason) }]}
             overlay={pb ? [{ key: "budget", name: `Budget ${p.year}`, color: BUDGET_COLOR, values: months.map(budgetMonth) }] : undefined} />
-            : d ? <BarChart testid="synthesis-seasonality-chart" label="Chiffre d'affaires HT par mois et par catégorie, avec le budget et l'année précédente" mode="stacked" stackTotals height={230}
+            : d ? <BarChart testid="synthesis-seasonality-chart" label="Chiffre d'affaires HT par mois et par catégorie, avec le budget et l'année précédente" mode="stacked" height={230}
               categories={abbr} categoryTitles={months.map(formatMonth)} unit="eur"
               series={d.categories.filter((x) => x.count > 0).map((x) => ({ key: x.id, name: x.label, color: CAT_COLOR(x.id), values: months.map((m) => x.months[m]?.cents ?? null), reasons: months.map((m) => x.months[m]?.reason ?? null) }))}
               overlay={[

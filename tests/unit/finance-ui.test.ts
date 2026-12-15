@@ -310,6 +310,8 @@ describe("Studio Finance › Chiffre d'affaires — factures fictives", () => {
     expect(synth).toContain('data-testid="synthesis-categories"');
     expect(synth).toContain('data-testid="synthesis-seasonality"');
     expect(synth).toContain('data-testid="synthesis-season-mode"');
+    // Saisonnalité empilée : pas d'étiquette fixe au sommet des barres (le total reste dans l'infobulle).
+    expect(synth).not.toContain("stack-total");
     expect(synth).toContain('data-testid="synthesis-bridge-chart"');
     expect(synth).toContain('data-testid="synthesis-budget-bar"');
     expect(synth).not.toContain('data-testid="synthesis-gauge"');
