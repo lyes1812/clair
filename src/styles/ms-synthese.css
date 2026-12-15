@@ -39,6 +39,9 @@
 .ms-synthese-kpis .ms-tile-lead { font-size: 10px; line-height: 1.25; }
 .ms-synthese-kpis .ms-tile.main .ms-tile-lead { font-size: 11px; }
 .ms-synthese-kpis .ms-tile-compare { display: block; margin-top: 0; padding-top: 4px; font-size: 10px; line-height: 1.25; overflow-wrap: anywhere; }
+.ms-synthese-kpis .ms-non-recurring-breakdown { display: grid; gap: 5px; }
+.ms-synthese-kpis .ms-non-recurring-breakdown > div { display: block; }
+.ms-synthese-kpis .ms-non-recurring-breakdown small { display: block; margin-top: 2px; color: var(--muted); font-size: inherit; }
 .ms-synthese-value-link { color: inherit; text-decoration: none; text-underline-offset: 3px; }
 .ms-synthese-value-link:hover { text-decoration: underline; }
 .ms-synthese-value-link:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; border-radius: 3px; }

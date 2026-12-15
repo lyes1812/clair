@@ -30,6 +30,7 @@ import { personLabel } from "@/lib/rh/view";
 import { buildActualNonRecurring } from "@/lib/payroll/non-recurring";
 import { SyntheseDisclosure } from "./SyntheseDisclosure";
 import { ActualNonRecurringSummary } from "@/components/ActualNonRecurringSummary";
+import { ActualNonRecurringBreakdown } from "@/components/ActualNonRecurringBreakdown";
 import { buildRcPayslipPeriod } from "@/lib/payroll/rc-payslips";
 import { resolveLiveNonRecurring } from "@/lib/payroll/live-non-recurring";
 import { rcCostsCoveredByPayroll } from "@/lib/payroll/rc-cost-coverage";
@@ -361,7 +362,7 @@ export default async function MasseSalarialePage({ params, searchParams }: { par
                 slug={slug}
               />
               <Tile testid="ms-tile-variable" label="Part variable" value={variableShare ?? "n.d."} nd={variableShare === null} lead={cur.kind === "nd" ? "Brut indisponible" : cur.brut <= 0 ? "Brut nul ou négatif" : "Primes et indemnités / brut"} def={MASSE_TERMS.fixeVariable} slug={slug} />
-              <Tile testid="ms-tile-non-recurring" label="Éléments non récurrents" value={<a className="ms-synthese-value-link" href={href({ extra: "#actual-non-recurring" })}>{nonRecurringAmount === null ? "n.d." : euros(nonRecurringAmount)}</a>} nd={nonRecurringAmount === null} lead={nonRecurring?.count ? "Coûts chargés identifiés · détail" : "Aucun élément identifié"} compare={nonRecurringAmount === null && rcPeriod.amountCents !== null ? <>Indemnités RC : <Money cents={rcPeriod.amountCents} /> · hors charges</> : undefined} def={MASSE_TERMS.nonRecurring} slug={slug} />
+              <Tile testid="ms-tile-non-recurring" label="Éléments non récurrents" value={<a className="ms-synthese-value-link" href={href({ extra: "#actual-non-recurring" })}>{nonRecurringAmount === null ? "n.d." : euros(nonRecurringAmount)}</a>} nd={nonRecurringAmount === null} lead={nonRecurring?.count ? nonRecurringAmount === null ? "Total chargé à compléter · détail" : "Total chargé identifié · détail" : "Aucun élément identifié"} compare={nonRecurring ? <ActualNonRecurringBreakdown live={nonRecurring} rc={rcPeriod} /> : undefined} def={MASSE_TERMS.nonRecurring} slug={slug} />
               <Tile testid="ms-tile-budget" label="Écart au budget" value={<a className="ms-synthese-value-link" href={budgetHref}>{budgetModel?.gap.kind === 'value' ? eurosSigned(budgetModel.gap.delta) : 'n.d.'}</a>} nd={budgetModel?.gap.kind !== 'value'} trend={budgetModel?.gap.kind === 'value' ? trendOf(budgetModel.gap.delta) : undefined} lead={budgetModel?.budget ? `${label(months)} · dernier budget` : 'Budget indisponible'} def="croisee-ecart-budget" slug={slug} />
               <Tile testid="ms-tile-landing" label={`Atterrissage ${year}`} value={<a className="ms-synthese-value-link" href={landingHref}>{budgetModel?.landing.kind === 'value' ? euros(budgetModel.landing.total) : 'n.d.'}</a>} nd={budgetModel?.landing.kind !== 'value'} lead={budgetModel?.scenario ? `Année ${year} · scénario figé` : 'Scénario figé indisponible'} def="atterrissage" slug={slug} />
               </dl>
