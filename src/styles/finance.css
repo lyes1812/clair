@@ -312,3 +312,20 @@
 .revenue-synthesis .syn-card-head { flex-wrap: wrap; row-gap: 4px; }
 .revenue-synthesis .syn-card-head dt { min-width: 0; }
 @media (max-width: 1600px) { .syn-kpis.six { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* Synthèse du CA (16/12, demande de Lyes) : pleine largeur, cartes cerclées de noir, rangées alternées blanc / blanc-beige. */
+.main:has(.revenue-synthesis) { max-width: none; }
+.revenue-synthesis { --syn-beige: #FAF6EE; }
+.revenue-synthesis :is(.syn-card, .panel) { border: 1px solid #0F172A; }
+.revenue-synthesis .syn-kpis.inset .syn-card, .revenue-synthesis .syn-partner, .revenue-synthesis .syn-geo-boxes p { border: 0; }
+#synthese-executive > [data-testid="synthesis-categories"] > .syn-card,
+#synthese-executive > .syn-trio > .panel,
+#synthese-clients > :not(.syn-top-bar):not([data-testid="synthesis-top-partenariats"]) > .panel,
+#synthese-portefeuille > .revenue-duo:nth-of-type(1) > .panel,
+#synthese-portefeuille > .revenue-duo:nth-of-type(1) > section { background: var(--syn-beige); }
+.revenue-synthesis .syn-card dt { font-size: .95rem; }
+.revenue-synthesis .syn-card .syn-value { font-size: 1.5rem; }
+.revenue-synthesis .syn-card.lead .syn-value { font-size: 1.8rem; }
+.revenue-synthesis .panel h2 { font-size: 1.15rem; }
+.revenue-synthesis .chart .tick { font-size: 12px; }
+.revenue-synthesis .chart .val { font-size: 12.5px; }
