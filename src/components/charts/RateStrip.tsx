@@ -6,7 +6,7 @@ import { colorOf, Frame, TipBox, useWidth, type Tip } from "./shared";
 
 export type StripPoint = { key: string; value: number; title: string; rows: { name: string; value: string }[] };
 export type StripRow = { key: string; name: string; points: StripPoint[]; median: number | null; q1: number | null; q3: number | null; weighted: number | null };
-export type RateStripProps = { testid: string; label: string; title?: string; rows: StripRow[]; note?: string };
+export type RateStripProps = { testid: string; label: string; title?: string; rows: StripRow[]; note?: string; /** Boîte à moustaches : boîte Q1-Q3 encadrée, moustaches jusqu'au min et au max des factures. */ boxplot?: boolean; colors?: string[] };
 
 const R = 4; // rayon d'un point (≥ 8 px de diamètre)
 const GAP = 1.5;
@@ -53,7 +53,7 @@ export function RateStrip(p: RateStripProps) {
       <div ref={ref} className="chart-plot" onMouseLeave={() => { setTip(null); setHot(null); }}>
         <svg width={width} height={H} viewBox={`0 0 ${width} ${H}`} role="group" aria-label={p.label}>
           {p.rows.map((row, ri) => {
-            const color = colorOf(ri === 0 ? 0 : 3);
+            const color = p.colors?.[ri] ?? colorOf(ri === 0 ? 0 : 3);
             const max = Math.max(1, ...row.points.map((pt) => pt.value));
             const t = niceTicks(0, max, 5);
             const X = (v: number) => left + (v / (t.max || 1)) * plotW;
@@ -71,7 +71,12 @@ export function RateStrip(p: RateStripProps) {
                     <text x={X(v)} y={top + head + rowH + 15} textAnchor="middle" className="tick">{u.axis(v)}</text>
                   </g>
                 ))}
-                {row.q1 !== null && row.q3 !== null && <rect x={X(row.q1)} y={top + head + 4} width={Math.max(2, X(row.q3) - X(row.q1))} height={rowH - 8} rx={8} fill={color} fillOpacity={0.08} />}
+                {row.q1 !== null && row.q3 !== null && <rect x={X(row.q1)} y={top + head + (p.boxplot ? rowH / 4 : 4)} width={Math.max(2, X(row.q3) - X(row.q1))} height={p.boxplot ? rowH / 2 : rowH - 8} rx={p.boxplot ? 3 : 8} fill={color} fillOpacity={p.boxplot ? 0.18 : 0.08} data-box={p.boxplot ? "q1-q3" : undefined} />}
+                {p.boxplot && row.points.length > 1 && (() => { const lo = Math.min(...row.points.map((pt) => pt.value)); const hi = Math.max(...row.points.map((pt) => pt.value)); return <g className="whiskers" stroke="#64748B" strokeWidth={1}>
+                  <line x1={X(lo)} x2={X(hi)} y1={mid} y2={mid} />
+                  <line x1={X(lo)} x2={X(lo)} y1={mid - 8} y2={mid + 8} />
+                  <line x1={X(hi)} x2={X(hi)} y1={mid - 8} y2={mid + 8} />
+                </g>; })()}
                 <line x1={left} x2={left + plotW} y1={top + head + rowH} y2={top + head + rowH} className="axis" />
                 {row.points.map((pt, i) => (
                   <circle key={pt.key} cx={X(pt.value)} cy={mid + ys[i]} r={hot === pt.key ? R + 1.5 : R} fill={color} fillOpacity={hot && hot !== pt.key ? 0.35 : 0.85} stroke="var(--surface, #fff)" strokeWidth={1.5}

@@ -243,3 +243,68 @@
 .syn-kpis.inset { margin-top: 10px; }
 .syn-kpis.inset .syn-card { background: #F8FAFC; box-shadow: none; }
 .syn-kpis.inset { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* Synthèse du CA, maquette HTML de Lyes (16/12) : comparaison, cartes d'activité, trio, histogrammes, top 10, portefeuille. */
+.revenue-synthesis { --year-budget: #4F46E5; }
+.revenue-synthesis .synthesis-head { display: grid; gap: 10px; align-items: stretch; }
+.synthesis-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; }
+.synthesis-compare { display: inline-flex; align-items: center; gap: 4px; }
+.synthesis-compare .btn { border-radius: 8px; }
+.synthesis-compare .btn:not([aria-current="page"]) { background: #fff; }
+.synthesis-compare .btn[aria-current="page"] { background: #0F172A; color: #fff; border-color: #0F172A; }
+.syn-compare-label { font-size: .8rem; color: #64748B; margin-right: 4px; }
+.synthesis-tabs-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 6px 20px; }
+.synthesis-tabs-row .pilot-asof { margin: 0 0 10px; font-size: .82rem; color: #64748B; }
+.synthesis-tabs-row .pilot-asof b { color: #0F172A; font-weight: 600; }
+.syn-card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.syn-card-head dt { display: inline-flex; align-items: center; gap: 6px; }
+.syn-card-head > b { font-size: 1.05rem; font-weight: 700; color: #0F172A; font-variant-numeric: tabular-nums; }
+.syn-tags { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; }
+.syn-tags > b { font-weight: 600; font-size: .9rem; margin-right: 2px; }
+.syn-pill.budget { background: #EEF2FF; color: #4338CA; }
+.syn-pill.cat { background: #F1F5F9; color: #334155; }
+.syn-value.good { color: #047857; }
+.revenue-synthesis .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; }
+.syn-cat .syn-card-head dt { font-size: .82rem; }
+.syn-cat-track { position: relative; height: 6px; border-radius: 999px; background: #F1F5F9; margin: 6px 0 4px; }
+.syn-cat-track i { position: absolute; inset: 0 auto 0 0; border-radius: 999px; }
+.syn-cat-track b { position: absolute; top: -3px; width: 2px; height: 12px; margin-left: -1px; background: var(--year-budget, #4F46E5); border-radius: 1px; }
+.syn-cat-foot { margin: 0; display: flex; justify-content: space-between; gap: 6px; font-size: .74rem; color: #64748B; }
+.syn-cat-foot .up { color: #059669; font-weight: 600; }
+.syn-cat-foot .down { color: #DC2626; font-weight: 600; }
+.syn-cat-foot .budget { color: #4338CA; }
+.syn-cat-share { font-size: .82rem; font-weight: 600; }
+.syn-trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+.syn-grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 1200px) { .syn-trio, .syn-grid3 { grid-template-columns: minmax(0, 1fr); } }
+.syn-block-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; margin: 6px 0 10px; }
+.syn-block-head h2 { margin: 0; }
+.syn-sub { margin: 2px 0 0; font-size: .8rem; color: #64748B; }
+.syn-top-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
+.syn-partners { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 1100px) { .syn-partners { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.syn-partner { border: 1px solid #F1F5F9; border-radius: 10px; padding: 10px 12px; background: #F8FAFC; display: grid; gap: 6px; }
+.syn-partner p { margin: 0; font-size: .82rem; color: #334155; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.syn-partner div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.syn-partner b { font-weight: 700; font-variant-numeric: tabular-nums; }
+.syn-geo-boxes { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 8px; }
+.syn-geo-boxes p { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 8px; background: #F8FAFC; font-size: .82rem; }
+.syn-geo-boxes b { margin-left: auto; font-variant-numeric: tabular-nums; }
+.syn-geo-boxes em { font-style: normal; color: #64748B; }
+.nested-donut-legend { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: .8rem; }
+.nested-donut-legend li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+.nested-donut-legend .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
+.nested-donut-legend b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.nested-donut .donut-total { font-size: 15px; font-weight: 700; fill: #0F172A; }
+.sankey text, .pareto text { font-size: 11px; fill: #334155; }
+.treemap-name { font-size: 11px; font-weight: 600; fill: #fff; }
+.treemap-value { font-size: 10px; fill: rgba(255, 255, 255, .9); }
+.revenue-settings-link { font-size: .8rem; }
+.revenue-synthesis .revenue-duo { align-items: start; }
+.revenue-synthesis .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.revenue-synthesis .seg .btn { border-radius: 8px; }
+.revenue-synthesis .seg .btn:not([aria-current="page"]) { background: #fff; }
+.revenue-synthesis .seg .btn[aria-current="page"] { background: #0F172A; color: #fff; border-color: #0F172A; }
+.revenue-synthesis .syn-table-panel .syn-section-head { padding: 14px 18px 10px; }
+.revenue-synthesis .syn-table-panel .syn-section-head h2 { padding: 0; }
+.revenue-synthesis [data-testid="synthesis-geo"] { align-content: start; align-self: start; }

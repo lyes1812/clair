@@ -45,6 +45,11 @@ export type FinanceRevenue = {
   /** Synthèse : partie affichée (vue exécutive par défaut) et affichage de la saisonnalité (empilé par activité ou N / N-1 / budget). */
   synthesisPart?: "executive" | "clients" | "portefeuille";
   seasonMode?: "empile" | "comparatif";
+  /** Comparaison des graphiques de la Synthèse : année précédente, budget, ou les deux. */
+  compareMode?: "n1" | "budget" | "tous";
+  /** Top 10 : tableaux ou Pareto et treemap ; catégorie du Pareto. */
+  topView?: "tableaux" | "pareto";
+  paretoCat?: "credit" | "dons";
   /** Années présentes dans les factures, année de comparaison retenue, budget des Réglages retenu ou non. */
   salesYears?: number[];
   compareYear?: number;
