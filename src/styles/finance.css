@@ -315,7 +315,7 @@
 
 /* Synthèse du CA (16/12, demande de Lyes) : pleine largeur, cartes cerclées de noir, rangées alternées blanc / blanc-beige. */
 .main:has(.revenue-synthesis) { max-width: none; }
-.revenue-synthesis { --syn-beige: #FAF6EE; }
+.revenue-synthesis { --syn-beige: #FAF9F6; }
 .revenue-synthesis :is(.syn-card, .panel) { border: 1px solid #0F172A; }
 .revenue-synthesis .syn-kpis.inset .syn-card, .revenue-synthesis .syn-partner, .revenue-synthesis .syn-geo-boxes p { border: 0; }
 #synthese-executive > [data-testid="synthesis-categories"] > .syn-card,
