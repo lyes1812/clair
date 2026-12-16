@@ -131,3 +131,19 @@ export const NdPattern = ({ id }: { id: string }) => (
     <rect width="2" height="6" fill="#c7cedd" />
   </pattern>
 );
+
+/** Tracé lissé monotone (Fritsch-Carlson) : la courbe passe par chaque point sans dépasser les valeurs voisines. */
+export function monotonePath(pts: { x: number; y: number }[]): string {
+  const n = pts.length;
+  if (n === 0) return "";
+  if (n < 3) return pts.map((p, i) => `${i ? "L" : "M"} ${p.x} ${p.y}`).join(" ");
+  const dx = pts.slice(1).map((p, i) => p.x - pts[i].x);
+  const s = pts.slice(1).map((p, i) => (p.y - pts[i].y) / (dx[i] || 1));
+  const m = pts.map((_, i) => (i === 0 ? s[0] : i === n - 1 ? s[n - 2] : s[i - 1] * s[i] <= 0 ? 0 : (3 * (dx[i - 1] + dx[i])) / ((2 * dx[i] + dx[i - 1]) / s[i - 1] + (dx[i] + 2 * dx[i - 1]) / s[i])));
+  let d = `M ${pts[0].x} ${pts[0].y}`;
+  for (let i = 0; i < n - 1; i++) {
+    const h = dx[i] / 3;
+    d += ` C ${pts[i].x + h} ${pts[i].y + m[i] * h} ${pts[i + 1].x - h} ${pts[i + 1].y - m[i + 1] * h} ${pts[i + 1].x} ${pts[i + 1].y}`;
+  }
+  return d;
+}

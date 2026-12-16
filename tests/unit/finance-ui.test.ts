@@ -306,7 +306,8 @@ describe("Studio Finance › Chiffre d'affaires — factures fictives", () => {
     const synth = html({ view: "revenue", canAdmin: false, canEdit: false, revenue: { ...revenue, tab: "synthese" as const } });
     expect(synth).toContain('data-testid="revenue-synthesis"');
     expect(synth).toMatch(/data-testid="revenue-kpi-ht"[\s\S]*?<span class="syn-pill up">▲ \+32,1 % vs 2025<\/span>/);
-    expect(synth).toContain('data-testid="synthesis-categories"');
+    // Sans réglage d'activités dans l'espace fictif, pas de bloc de cartes d'activité vide.
+    expect(synth).not.toContain('data-testid="synthesis-categories"');
     expect(synth).toContain('data-testid="synthesis-seasonality"');
     expect(synth).toContain('data-testid="synthesis-season-mode"');
     // Saisonnalité empilée : pas d'étiquette fixe au sommet des barres (le total reste dans l'infobulle).
@@ -316,8 +317,8 @@ describe("Studio Finance › Chiffre d'affaires — factures fictives", () => {
     expect(synth).not.toContain('data-testid="synthesis-gauge"');
     // Marges : aucun coût dans les factures, donc n.d. avec la raison, jamais un taux inventé.
     // Taux de marge = commissions des lignes du volume / volume d'affaires : 960,00 € / 12 000,00 € = 8,0 %. Sans réglage d'activités, Crédit et Dons restent n.d.
-    expect(synth).toMatch(/data-testid="synthesis-margin-global"><dt>Taux de marge global<\/dt><dd class="syn-value">8,0 %<\/dd>[\s\S]*?data-money-cents="96000"[\s\S]*?data-money-cents="1200000"/);
-    expect(synth).toMatch(/data-testid="synthesis-margin-credit"><dt>Marge activité Crédit<\/dt><dd class="syn-value nd">n\.d\.<\/dd><p class="syn-sub">aucune ligne de cette activité dans le volume/);
+    expect(synth).toMatch(/data-testid="synthesis-margin-global"><div class="syn-card-head"><dt>Taux de marge global<\/dt>[\s\S]*?<dd class="syn-value">8,0 %<\/dd>[\s\S]*?data-money-cents="96000"[\s\S]*?data-money-cents="1200000"/);
+    expect(synth).toMatch(/data-testid="synthesis-margin-credit"><div class="syn-card-head"><dt>[\s\S]*?Marge activité Crédit<\/dt><\/div><dd class="syn-value nd">n\.d\.<\/dd><p class="syn-sub">aucune ligne de cette activité dans le volume · <b>CA Crédit : n\.d\.<\/b>/);
     expect(synth).toContain('aria-current="page" data-testid="synthesis-part-executive"');
     expect(synth).not.toContain('data-testid="synthesis-portfolio"');
     expect(synth).toContain('aria-current="page" data-testid="revenue-tab-synthese"');
@@ -328,7 +329,7 @@ describe("Studio Finance › Chiffre d'affaires — factures fictives", () => {
     expect(season).toMatch(/href="[^"]*saison=comparatif[^"]*" aria-current="page"/);
     // Partie « Portefeuille et taux » : mises en service, géographie.
     const folio = html({ view: "revenue", canAdmin: false, canEdit: false, revenue: { ...revenue, tab: "synthese" as const, synthesisPart: "portefeuille" as const } });
-    expect(folio).toMatch(/data-testid="synthesis-launches-total"[\s\S]*?<dd class="syn-value">2<\/dd>/);
+    expect(folio).toMatch(/data-testid="synthesis-launches-total">Total <b>2<\/b>/);
     expect(folio).not.toContain('data-testid="revenue-kpi-ht"');
     // Onglets dans l'adresse : onglet=top10 / onglet=portefeuille.
     expect(folio).toMatch(/href="[^"]*onglet=portefeuille[^"]*" aria-current="page" data-testid="synthesis-part-portefeuille"/);

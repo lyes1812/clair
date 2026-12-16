@@ -3,7 +3,7 @@ import { useEffect, useId, useState } from "react";
 import { niceTicks } from "./scale";
 import { axisLabelWidth, axisTexts, chartUnitText, unitFormat, type UnitName } from "./units";
 import { useMoneyUnit } from "@/components/CurrencyPreference";
-import { colorOf, Frame, Legend, TipBox, useRoving, useWidth, type ChartSeries, type Tip } from "./shared";
+import { colorOf, Frame, Legend, TipBox, useRoving, useWidth, type ChartSeries, type Tip, monotonePath } from "./shared";
 
 export type LineChartProps = {
   testid: string;
@@ -16,6 +16,8 @@ export type LineChartProps = {
   zero?: boolean; // forcer l'axe à partir de zéro (par défaut : axe ajusté aux valeurs, ce qui est dit sous le graphique)
   height?: number;
   note?: string;
+  /** Courbes lissées (interpolation monotone, passe par chaque point). */
+  smooth?: boolean;
   /** Lignes ajoutées à l'infobulle de chaque colonne (ex. écarts calculés), après les séries ; une liste par catégorie. */
   extraTip?: { name: string; value: string; nd?: boolean }[][];
 };
@@ -111,10 +113,10 @@ export function LineChart(p: LineChartProps) {
               return (
                 <g key={s.key}>
                   {s.area && segs.map((seg, k) => seg.length > 1 && (
-                    <path key={`a${k}`} className="chart-area" d={`M ${X(seg[0].c)} ${Y(Math.max(t.min, 0) > 0 ? t.min : 0)} ${seg.map((pt) => `L ${X(pt.c)} ${Y(pt.v)}`).join(" ")} L ${X(seg[seg.length - 1].c)} ${Y(Math.max(t.min, 0) > 0 ? t.min : 0)} Z`} fill={`url(#area-${uid}-${i})`} />
+                    <path key={`a${k}`} className="chart-area" d={p.smooth ? `${monotonePath(seg.map((pt) => ({ x: X(pt.c), y: Y(pt.v) })))} L ${X(seg[seg.length - 1].c)} ${Y(Math.max(t.min, 0) > 0 ? t.min : 0)} L ${X(seg[0].c)} ${Y(Math.max(t.min, 0) > 0 ? t.min : 0)} Z` : `M ${X(seg[0].c)} ${Y(Math.max(t.min, 0) > 0 ? t.min : 0)} ${seg.map((pt) => `L ${X(pt.c)} ${Y(pt.v)}`).join(" ")} L ${X(seg[seg.length - 1].c)} ${Y(Math.max(t.min, 0) > 0 ? t.min : 0)} Z`} fill={`url(#area-${uid}-${i})`} />
                   ))}
                   {segs.map((seg, k) => seg.length > 1 && (
-                    <path key={`p${k}`} className="chart-line" d={seg.map((pt, j) => `${j ? "L" : "M"} ${X(pt.c)} ${Y(pt.v)}`).join(" ")} fill="none" stroke={color} strokeWidth={2.5} strokeDasharray={s.dashed ? "6 4" : undefined} strokeLinejoin="round" strokeLinecap="round" />
+                    <path key={`p${k}`} className="chart-line" d={p.smooth ? monotonePath(seg.map((pt) => ({ x: X(pt.c), y: Y(pt.v) }))) : seg.map((pt, j) => `${j ? "L" : "M"} ${X(pt.c)} ${Y(pt.v)}`).join(" ")} fill="none" stroke={color} strokeWidth={2.5} strokeDasharray={s.dashed ? "6 4" : undefined} strokeLinejoin="round" strokeLinecap="round" />
                   ))}
                   {segs.map((seg) => seg.map((pt) => <circle key={`${s.key}-${pt.c}`} className="chart-point" cx={X(pt.c)} cy={Y(pt.v)} r={at === pt.c ? 4.5 : seg.length === 1 || pt.c === lastCategory ? 3 : 0} fill="#fff" stroke={color} strokeWidth={2} />))}
                 </g>

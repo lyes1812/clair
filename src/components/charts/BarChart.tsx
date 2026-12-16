@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useId, useMemo, useState } from "react";
 import { barDomain, barLayout, niceTicks, type Bar } from "./scale";
-import { colorOf, Frame, Legend, NdPattern, onColor, TipBox, useRoving, useWidth, type ChartSeries, type Tip } from "./shared";
+import { colorOf, Frame, Legend, monotonePath, NdPattern, onColor, TipBox, useRoving, useWidth, type ChartSeries, type Tip } from "./shared";
 import { axisLabelWidth, axisTexts, chartUnitText, unitFormat, type UnitName } from "./units";
 import { useMoneyUnit } from "@/components/CurrencyPreference";
 import { formatMoneyDisplay } from "@/lib/money-display";
@@ -21,6 +21,10 @@ export type BarChartProps = {
   stackTotals?: boolean;
   /** Séries tracées en ligne par-dessus les barres (budget, année précédente) ; un n.d. coupe la ligne. */
   overlay?: ChartSeries[];
+  /** Pas d'étiquette de valeur dans les segments empilés (seul le total reste). */
+  noSegmentLabels?: boolean;
+  /** Lignes superposées lissées (interpolation monotone). */
+  smooth?: boolean;
   note?: string;
 };
 
@@ -97,7 +101,7 @@ export function BarChart(p: BarChartProps) {
   };
   // Étiquette de barre : seulement si le texte tient dans la largeur de la barre (≈ 6,2 px par caractère à 10 px).
   const textW = lay.bars.reduce((m, b) => Math.max(m, labelFmt(b.v).length), 0) * 6.2 + 4;
-  const labelBars = lay.barW >= textW && (mode === "grouped" ? visible.length <= 4 : true);
+  const labelBars = lay.barW >= textW && (mode === "grouped" ? visible.length <= 4 : !p.noSegmentLabels);
   const toggleHidden = (key: string) => setHidden((h) => { const n = new Set(h); if (n.has(key)) n.delete(key); else n.add(key); return n; });
   const aria = (c: number) => `${catTitle(c)} : ${p.series.map((s) => `${s.name} ${s.values[c] === null || s.values[c] === undefined ? `n.d.${s.reasons?.[c] ? ` (${s.reasons[c]})` : ""}` : u.fmt(s.values[c] as number)}`).join(", ")}`;
   return (
@@ -164,7 +168,9 @@ export function BarChart(p: BarChartProps) {
               pts.forEach((pt) => (pt === null ? segs.push([]) : segs[segs.length - 1].push(pt)));
               const color = colorOf(idx, s.color);
               return <g key={`ov-${s.key}`} className="chart-overlay" data-series={s.key}>
-                {segs.filter((g) => g.length > 1).map((g, k) => <polyline key={k} points={g.join(" ")} fill="none" stroke={color} strokeWidth={2} strokeDasharray={s.dashed ? "5 4" : undefined} />)}
+                {segs.filter((g) => g.length > 1).map((g, k) => p.smooth
+                  ? <path key={k} d={monotonePath(g.map((pt) => ({ x: Number(pt.split(",")[0]), y: Number(pt.split(",")[1]) })))} fill="none" stroke={color} strokeWidth={2} strokeDasharray={s.dashed ? "5 4" : undefined} />
+                  : <polyline key={k} points={g.join(" ")} fill="none" stroke={color} strokeWidth={2} strokeDasharray={s.dashed ? "5 4" : undefined} />)}
                 {pts.map((pt, c) => (pt ? <circle key={c} cx={Number(pt.split(",")[0])} cy={Number(pt.split(",")[1])} r={3} fill={s.dashed ? "var(--surface, #fff)" : color} stroke={color} strokeWidth={1.5} /> : null))}
               </g>;
             })}
