@@ -1,4 +1,5 @@
 import "@/styles/donnees.css";
+import { ArrowDown, ArrowRight, BookOpen, Check, Cloud, Files, Landmark, UsersRound } from "lucide-react";
 import { GlossaryLink } from "@/components/GlossaryLink";
 import { DONNEES_TERMS } from "@/lib/glossary/donnees";
 import { DATA_ITEM, STUDIO_RH_ITEMS } from "@/lib/nav";
@@ -6,6 +7,11 @@ import { dateTimeFmt, PROVIDER_LABELS } from "@/lib/connectors/labels";
 import { activeSync, getConnection, lastSync, SYNC_STATUS_LABELS, type SyncStatus } from "@/lib/connectors/sync";
 import { dsnCoverage, listDsnFiles } from "@/lib/dsn/import";
 import { fecCoverage, listFecFiles } from "@/lib/fec/import";
+import { listBankFiles } from "@/lib/bank/import";
+import { listAgedFiles } from "@/lib/aged/import";
+import { readAgedBalance } from "@/lib/aged/store";
+import { readBankLedger } from "@/lib/bank/store";
+import { formatDate } from "@/lib/dates";
 import { resolveSource, SOURCE_MODE_LABELS, type SourceDomain, type SourceMode, type SourceResolution } from "@/lib/sources";
 import { hasAtLeast } from "@/lib/roles";
 import { requireWorkspace } from "@/lib/workspace";
@@ -45,6 +51,8 @@ export default async function DonneesPage({ params }: { params: Promise<{ slug: 
     listDsnFiles(workspace.id), lastSync(workspace.id, "dsn"), dsnCoverage(workspace.id),
     listFecFiles(workspace.id), lastSync(workspace.id, "fec"), fecCoverage(workspace.id),
   ]);
+  const [bankFiles, bankLast, bankLedger] = await Promise.all([listBankFiles(workspace.id), lastSync(workspace.id, "bank"), readBankLedger(workspace.id)]);
+  const [agedFiles, agedLast, agedBalance] = await Promise.all([listAgedFiles(workspace.id), lastSync(workspace.id, "aged"), readAgedBalance(workspace.id)]);
   const complete = coverage.filter((c) => c.status === "complete").length;
   const [rhSource, accountingSource] = await Promise.all([resolveSource(workspace.id, "rh"), resolveSource(workspace.id, "accounting")]);
   const isAdmin = workspace.role === "admin";
@@ -67,7 +75,7 @@ export default async function DonneesPage({ params }: { params: Promise<{ slug: 
       <span className="nd">n.d. — aucun dépôt</span>
     );
 
-  // Action principale de la carte (bouton plein) puis « Gérer » (bouton neutre vers la page de la source).
+  // Action principale de la carte, puis accès aux détails et à l'historique de la source.
   const cardFoot = (action: SourceAction, href: string, label: string) => (
     <div className="dn-card-foot">
       {action && (
@@ -75,17 +83,23 @@ export default async function DonneesPage({ params }: { params: Promise<{ slug: 
           {action.label}
         </a>
       )}
-      <a className="btn" href={href} aria-label={`Gérer ${label}`}>Gérer</a>
+      <a className="btn dn-manage" href={href} aria-label={`Gérer ${label}`}>
+        Gérer {label}<ArrowRight size={15} aria-hidden="true" />
+      </a>
     </div>
   );
 
-  // Source retenue : dite une seule fois par domaine, avec la règle de choix et, au besoin, l'étape suivante.
+  const retained = (chosen: boolean) => chosen ? (
+    <span className="dn-retained"><Check size={13} aria-hidden="true" />Source retenue</span>
+  ) : null;
+
+  // Synthèse du domaine : source retenue, règle de choix et, au besoin, étape suivante.
   const sourceChoice = (domain: SourceDomain, r: SourceResolution, pending: Candidate | null) => {
     const w = DOMAIN_WORDS[domain];
     return (
       <section className="panel source-choice dn-choice" data-testid={`source-choice-${domain}`}>
         <div className="source-head">
-          <div>
+          <div className="dn-choice-copy">
             <h3>Source retenue pour les modules<GlossaryLink slug={slug} term={DONNEES_TERMS.sourceRetenue} /></h3>
             <p data-testid={`source-chosen-${domain}`}>
               {r.chosen ? <strong>{PROVIDER_LABELS[r.chosen]}</strong> : <strong>n.d.</strong>} <span className="desc">— {r.reason}</span>
@@ -127,11 +141,13 @@ export default async function DonneesPage({ params }: { params: Promise<{ slug: 
   const apiCard = ({ id, label, summary, conn, last, active }: (typeof states)[number], chosen: boolean) => (
     <section key={id} className="panel dn-card" data-testid={`source-${id}`} data-chosen={chosen ? "true" : undefined}>
       <div className="dn-card-head">
+        <span className="dn-source-icon"><Cloud size={21} strokeWidth={1.7} aria-hidden="true" /></span>
         <div>
           <h3>{label} <span className="tag">API</span></h3>
-          <p className="desc">{summary}</p>
+          {retained(chosen)}
         </div>
       </div>
+      <p className="desc dn-card-summary">{summary}</p>
       <dl className="facts dn-facts">
         <div>
           <dt>Connexion</dt>
@@ -174,11 +190,13 @@ export default async function DonneesPage({ params }: { params: Promise<{ slug: 
   const dsnCard = (
     <section className="panel dn-card" data-testid="source-dsn" data-chosen={rhSource.chosen === "dsn" ? "true" : undefined}>
       <div className="dn-card-head">
+        <span className="dn-source-icon"><Files size={21} strokeWidth={1.7} aria-hidden="true" /></span>
         <div>
           <h3>Fichiers DSN <span className="tag">Fichier</span></h3>
-          <p className="desc">Déclarations mensuelles déposées fichier par fichier : individus, contrats, rémunérations, activités.</p>
+          {retained(rhSource.chosen === "dsn")}
         </div>
       </div>
+      <p className="desc dn-card-summary">Déclarations mensuelles déposées fichier par fichier : individus, contrats, rémunérations, activités.</p>
       <dl className="facts dn-facts">
         <div>
           <dt>Fichiers conservés</dt>
@@ -199,14 +217,39 @@ export default async function DonneesPage({ params }: { params: Promise<{ slug: 
     </section>
   );
 
+  const agedCard = (
+    <section className="panel dn-card" data-testid="source-aged">
+      <div className="dn-card-head">
+        <span className="dn-source-icon"><Files size={21} strokeWidth={1.7} aria-hidden="true" /></span>
+        <div>
+          <h3>Balance âgée fournisseurs <span className="tag">Fichier</span></h3>
+        </div>
+      </div>
+      <p className="desc dn-card-summary">Factures fournisseurs restant dues à une date (CSV ou XLSX), pour le passif par créance de Cap 13.</p>
+      <dl className="facts dn-facts">
+        <div><dt>Fichiers conservés</dt><dd data-testid="aged-files-count">{agedFiles.length === 0 ? "aucun" : agedFiles.length}</dd></div>
+        <div><dt>Dernier dépôt</dt><dd>{lastDeposit(agedLast)}</dd></div>
+        <div>
+          <dt>Balance en vigueur</dt>
+          <dd data-testid="aged-coverage-summary">
+            {agedBalance ? `au ${formatDate(agedBalance.asOf)} · ${agedBalance.invoices.length} facture(s)` : <span className="nd">n.d. — aucune balance appliquée</span>}
+          </dd>
+        </div>
+      </dl>
+      {cardFoot(primaryAction("files", { connected: true, isAdmin, canWrite }), `/e/${slug}/donnees/aged`, "la balance âgée")}
+    </section>
+  );
+
   const fecCard = (
     <section className="panel dn-card" data-testid="source-fec" data-chosen={accountingSource.chosen === "fec" ? "true" : undefined}>
       <div className="dn-card-head">
+        <span className="dn-source-icon"><Files size={21} strokeWidth={1.7} aria-hidden="true" /></span>
         <div>
           <h3>Fichiers FEC <span className="tag">Fichier</span></h3>
-          <p className="desc">Fichier des écritures comptables, un par exercice : toutes les écritures, journaux et comptes.</p>
+          {retained(accountingSource.chosen === "fec")}
         </div>
       </div>
+      <p className="desc dn-card-summary">Fichier des écritures comptables, un par exercice : toutes les écritures, journaux et comptes.</p>
       <dl className="facts dn-facts">
         <div><dt>Fichiers conservés</dt><dd data-testid="fec-files-count">{fecFiles.length === 0 ? "aucun" : fecFiles.length}</dd></div>
         <div><dt>Dernier dépôt</dt><dd>{lastDeposit(fecLast)}</dd></div>
@@ -221,17 +264,48 @@ export default async function DonneesPage({ params }: { params: Promise<{ slug: 
     </section>
   );
 
+  const bankCard = (
+    <section className="panel dn-card" data-testid="source-bank">
+      <div className="dn-card-head">
+        <span className="dn-source-icon"><Landmark size={21} strokeWidth={1.7} aria-hidden="true" /></span>
+        <div>
+          <h3>Relevés bancaires <span className="tag">Fichier</span></h3>
+        </div>
+      </div>
+      <p className="desc dn-card-summary">Relevés CAMT.053, OFX ou CSV : mouvements et soldes par compte, sans doublon entre relevés qui se chevauchent.</p>
+      <dl className="facts dn-facts">
+        <div><dt>Fichiers conservés</dt><dd data-testid="bank-files-count">{bankFiles.length === 0 ? "aucun" : bankFiles.length}</dd></div>
+        <div><dt>Dernier dépôt</dt><dd>{lastDeposit(bankLast)}</dd></div>
+        <div>
+          <dt>Comptes</dt>
+          <dd data-testid="bank-coverage-summary">
+            {bankLedger.length === 0 ? <span className="nd">n.d. — aucun relevé appliqué</span> : bankLedger.map((a) => `${a.masked} : ${formatDate(a.from)} → ${formatDate(a.to)}`).join(" ; ")}
+          </dd>
+        </div>
+      </dl>
+      {cardFoot(primaryAction("files", { connected: true, isAdmin, canWrite }), `/e/${slug}/donnees/bank`, "les relevés bancaires")}
+    </section>
+  );
+
   return (
     <>
-      <PageHead kicker="Données" title={DATA_ITEM.label}>
-        <p className="desc">
-          Sources de l'espace, en lecture seule.<GlossaryLink slug={slug} term={DONNEES_TERMS.lecture} />
-        </p>
-      </PageHead>
+      <div className="dn-overview">
+        <PageHead kicker="Sources de la société" title={DATA_ITEM.label}>
+          <p className="desc">
+            Connexions et fichiers, en lecture seule.<GlossaryLink slug={slug} term={DONNEES_TERMS.lecture} />
+          </p>
+        </PageHead>
+        <nav className="dn-quick-nav" aria-label="Accès rapide aux sources">
+          <a href="#domaine-rh"><UsersRound size={16} aria-hidden="true" />Ressources humaines<ArrowDown size={14} aria-hidden="true" /></a>
+          <a href="#domaine-comptabilite"><BookOpen size={16} aria-hidden="true" />Comptabilité<ArrowDown size={14} aria-hidden="true" /></a>
+          <a href="#domaine-banque"><Landmark size={16} aria-hidden="true" />Banque<ArrowDown size={14} aria-hidden="true" /></a>
+        </nav>
+      </div>
 
       <section className="dn-domain" id="domaine-rh" aria-labelledby="dn-rh-title">
         <div className="dn-section-head">
           <h2 id="dn-rh-title" className="group-title">Ressources humaines</h2>
+          {canWrite && <a className="btn" href={`/e/${slug}/donnees/rapprochement`} data-testid="reconciliation-link">Rapprocher DSN / PayFit<ArrowRight size={15} aria-hidden="true" /></a>}
         </div>
         {sourceChoice("rh", rhSource, pendingOf({ label: "PayFit", row: byId.payfit.last }, { label: PROVIDER_LABELS.dsn, row: dsnLast }))}
         <div className="dn-cards">
@@ -248,7 +322,15 @@ export default async function DonneesPage({ params }: { params: Promise<{ slug: 
         <div className="dn-cards">
           {apiCard(byId.pennylane, accountingSource.chosen === "pennylane")}
           {fecCard}
+          {agedCard}
         </div>
+      </section>
+
+      <section className="dn-domain" id="domaine-banque" aria-labelledby="dn-bank-title">
+        <div className="dn-section-head">
+          <h2 id="dn-bank-title" className="group-title">Banque</h2>
+        </div>
+        <div className="dn-cards">{bankCard}</div>
       </section>
 
       <nav className="dn-studio" aria-label="Aller au Studio RH">

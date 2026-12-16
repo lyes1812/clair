@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   getScenarioCalls: 0,
 }));
 vi.mock("@/lib/workspace", () => ({
+  workspaceDisplayName: (workspace: { name: string; company?: { name: string } | null }) => workspace.company && workspace.company.name !== workspace.name ? `${workspace.name} · ${workspace.company.name}` : workspace.name,
   requireWorkspace: async (slug: string) => ({ session: {}, workspace: { id: "w1", name: "Espace démo", slug, role: "reader" } }),
 }));
 vi.mock("@/lib/payroll/context", () => ({
@@ -122,7 +123,7 @@ describe("chapitres", () => {
     expect(CHAPTERS.map((c) => c.num)).toEqual(["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]);
   });
 
-  it("titre, question et description d'une ligne ; seuls Restructuration et Bibliothèque juridique sont « Prévu », sans filtres", () => {
+  it("titre, question et description d'une ligne ; tous les chapitres sont actifs, Projets et Bibliothèque ont leurs propres sélections", () => {
     for (const c of CHAPTERS) {
       for (const t of [c.title, c.question, c.description]) {
         expect(t.trim()).not.toBe("");
@@ -133,7 +134,7 @@ describe("chapitres", () => {
       expect(c.description.length, c.id).toBeLessThanOrEqual(60);
       for (const w of ["outil observé", "cahier", "webinaire", "capture", " tu ", " toi "]) expect(`${c.title} ${c.question} ${c.description}`.toLowerCase()).not.toContain(w);
     }
-    expect(CHAPTERS.filter((c) => c.statut === "prevu").map((c) => c.id)).toEqual(["restructuration", "juridique"]);
+    expect(CHAPTERS.filter((c) => c.statut === "prevu")).toEqual([]);
     expect(CHAPTERS.filter((c) => !c.filtres).map((c) => c.id)).toEqual(["restructuration", "juridique"]);
   });
 
@@ -260,7 +261,7 @@ describe("glossaire de la Masse salariale croisée", () => {
     expect(glossaryEntry(CROISEE_TERMS.contributionServices)!.definition).toContain(`« ${N1_NUL} »`);
     expect(glossaryEntry(CROISEE_TERMS.structureEffectif)!.definition).toContain("« Qui compose l'effectif salarié ? »");
     expect(glossaryEntry(CROISEE_TERMS.journalMouvements)!.definition).toContain("« Autres motifs (k motifs) »");
-    expect(glossaryEntry(CROISEE_TERMS.journalMouvements)!.definition).toContain(`L'API ${MOTIF_PAYFIT}`);
+    expect(glossaryEntry(CROISEE_TERMS.journalMouvements)!.definition).toContain("Compléter les données RH");
     expect(glossaryEntry(CROISEE_TERMS.echeancesContrat)!.definition).toContain(`${DSN_ECHEANCES.replace(/^la DSN/, "La DSN")}`);
     expect(glossaryEntry(CROISEE_TERMS.personnesObservees)!.term).toBe("Contrats observés seulement en N-1, seulement en N, dans les deux périodes");
     // Partition écrite à la main : contrat « a » en N-1 seulement, « b » dans les deux, « c » en N seulement, lignes sans contrat ;
@@ -297,6 +298,16 @@ describe("paramètres d'adresse", () => {
       "paramètre ignoré : tri=Coût N (colonne inconnue)",
       "paramètre ignoré : sens=haut (valeurs : asc, desc)",
     ]);
+  });
+
+  it("les sélections Projet et Bibliothèque sont bornées et la société est conservée dans chaque lien", async () => {
+    expect(parseQuery({ reference: [" ref-a ", "ref-b"], projet: "x".repeat(150), jq: "y".repeat(90), jtheme: "emploi", jfavoris: "1" })).toMatchObject({ reference: "ref-a", projet: "x".repeat(120), jq: "y".repeat(80), jtheme: "emploi", jfavoris: "1" });
+    expect(parseQuery({ jfavoris: "oui" }).jfavoris).toBe("");
+    const company = { id: "00000000-0000-4000-8000-000000000001", name: "Société fictive A" };
+    const ctx = await loadCroiseeContext("demo", { ...WS, company } as never, { chapitre: "juridique", reference: "ref-a", projet: "projet-b", jq: "congés", jtheme: "emploi", jfavoris: "1", societe: "autre" });
+    const url = new URL(ctx.href({ chapitre: "restructuration" }), "https://test.invalid");
+    expect(url.searchParams.get("societe")).toBe(company.id);
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({ reference: "ref-a", projet: "projet-b", jq: "congés", jtheme: "emploi", jfavoris: "1" });
   });
 
   it("croiseeHref : ordre fixe, valeurs vides et affichage « tout » omis, ancre", () => {
@@ -588,17 +599,8 @@ describe("composants des chapitres", () => {
     for (const c of CHAPTERS) expect(typeof (await actualChapter(c.id)), c.id).toBe("function");
   });
 
-  it("les chapitres « Prévu » rendent cx-prevu-<id>, sans lire aucune source", async () => {
-    const prevu = CHAPTERS.filter((c) => c.statut === "prevu");
-    expect(prevu.map((c) => c.id)).toEqual(["restructuration", "juridique"]);
-    for (const c of prevu) {
-      const ctx = await loadCroiseeContext("demo", WS, { chapitre: c.id });
-      const view = (await actualChapter(c.id)) as ChapterView;
-      const out = renderToStaticMarkup((await view({ ctx })) as ReactElement);
-      expect(out, c.id).toContain(`data-testid="cx-prevu-${c.id}"`);
-      expect(out, c.id).toContain('<span class="tag">Prévu</span>');
-    }
-    expect(state.payCalls).toBe(0);
+  it("chaque chapitre possède désormais une implémentation active", () => {
+    expect(CHAPTERS.every(c => c.statut === "vivant")).toBe(true);
   });
 });
 
@@ -802,7 +804,9 @@ describe("page Masse salariale croisée", () => {
     const out = await render();
     expect(out).toContain("<h1>Masse salariale</h1>");
     expect(out).toMatch(/data-testid="ms-tabs"[\s\S]*?<a href="\/e\/demo\/studio-rh\/masse-salariale\/croisee" aria-current="page" data-tab="croisee">Masse salariale croisée<\/a>/);
-    expect(out.match(/data-testid="ms-tabs"[\s\S]*?<\/nav>/)![0].match(/class="soon"/g)).toHaveLength(3);
+    const tabs = out.match(/data-testid="ms-tabs"[\s\S]*?<\/nav>/)![0];
+    expect(tabs).not.toContain('class="soon"');
+    for (const path of ["organisation", "reel", "suivi"]) expect(tabs).toContain(`/e/demo/studio-rh/masse-salariale/${path}`);
     for (const id of ["cx-page", "cx-chapter-menu", "cx-chapter-tabs", "cx-chapter-head", "cx-filters", "cx-pager", "cx-foot", "cx-stub-synthese", "cx-print-synthese", "cx-presets", "cx-commun"]) expect(out, id).toContain(`data-testid="${id}"`);
     expect(out).toContain('data-ctx="synthese"'); // le chapitre reçoit le contexte
     expect(out).toContain("01 / 10");
@@ -830,7 +834,7 @@ describe("page Masse salariale croisée", () => {
     expect(out).toMatch(/<select class="select" id="cx-f-de"[\s\S]*?<\/select><a class="gloss-link"/);
   });
 
-  it("chapitre inconnu : Synthèse et un avis ; chapitre « Prévu » : ni filtres, ni bouton de synthèse, ni blocs communs, aucune source lue", async () => {
+  it("chapitre inconnu : Synthèse et un avis ; chapitre avec ses propres sélections : sans filtres de paie ni référence annuelle", async () => {
     const unknown = await render({ chapitre: "zz" });
     expect(unknown).toContain('data-chapter="synthese"');
     expect(unknown).toContain("paramètre ignoré : chapitre=zz (chapitre inconnu : Synthèse affichée)");
@@ -838,7 +842,7 @@ describe("page Masse salariale croisée", () => {
     const prevu = await render({ chapitre: "restructuration" });
     expect(prevu).toContain('data-testid="cx-stub-restructuration"');
     expect(prevu).toContain("09 / 10");
-    for (const id of ["cx-filters", "cx-print-synthese", "cx-commun", "cx-commun-sources", "cx-commun-reference", "cx-commun-definitions", "cx-source-paie"]) expect(prevu, id).not.toContain(`data-testid="${id}"`);
+    for (const id of ["cx-filters", "cx-print-synthese", "cx-commun-reference", "cx-source-paie"]) expect(prevu, id).not.toContain(`data-testid="${id}"`);
     expect(prevu).toContain('data-testid="cx-print"');
     expect(state.payCalls).toBe(0);
     // « Synthèse en PDF · 1 page » : sur la Synthèse seulement.

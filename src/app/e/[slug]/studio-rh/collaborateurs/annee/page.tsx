@@ -1,3 +1,4 @@
+import { annualFilters, filterAnnualRows, ndName } from "../export-selection";
 import { SearchableSelect } from "@/components/SearchableSelect";
 import "@/styles/collaborateurs.css";
 import { GlossaryLink } from "@/components/GlossaryLink";
@@ -40,27 +41,6 @@ function StripScale() {
 }
 
 type Presence = AnnualRow["presentJan1"];
-const presenceText = (p: Presence) => (p.state === "present" ? "oui" : p.state === "absent" ? "non" : `n.d. — ${p.nd.reason}`);
-const dates = (list: { date: string }[]) => list.map((e) => `${formatDate(e.date)} ${e.date}`).join(" ");
-
-// Texte de chaque colonne d'une ligne (sans balisage, mêmes mots que l'écran) : la recherche porte sur toutes les colonnes affichées, n.d. compris.
-const ndName = (p: AnnualRow["person"]) => `n.d. — ${p.fieldsNd.familyName?.reason ?? "nom absent"}`;
-const ndMatricule = (p: AnnualRow["person"]) => `n.d. — ${p.fieldsNd.employeeNumber?.reason ?? "valeur absente"}`;
-function rowCells(r: AnnualRow): (string | number | null | undefined)[] {
-  return [
-    personLabel(r.person) ?? ndName(r.person),
-    r.person.externalId,
-    r.person.employeeNumber ?? ndMatricule(r.person),
-    r.contracts.map((c) => `${c.externalId} ${c.nature === null ? "nature : n.d." : `${contractNatureLabel(c.nature)} ${c.nature}`}`).join(" "),
-    presenceText(r.presentJan1),
-    presenceText(r.presentDec31),
-    r.entries.length ? dates(r.entries) : "—",
-    r.exits.length ? dates(r.exits) : "—",
-    `${r.monthsPresent} sur ${r.monthsCovered} couverts`,
-    r.establishments.join(" "),
-  ];
-}
-
 // Présence à une date : « oui » / « non », ou « n.d. » court (la raison est dite une fois sous le tableau).
 function PresenceCell({ p }: { p: Presence }) {
   if (p.state === "nd") return <td><NdShort reason={p.nd.reason} /></td>;
@@ -82,12 +62,7 @@ export default async function CollaborateursAnneePage({ params, searchParams }: 
   const d = ctx.data;
   if (!d) return <CollabHeader ctx={ctx} tab={null} />;
   const b = d.build;
-  const years = [...new Set(d.coverage.map((c) => Number(c.month.slice(0, 4))))].sort();
-  const requested = Number(one(sp.annee));
-  const year = years.includes(requested) ? requested : (b.presenceTo ? Number(b.presenceTo.slice(0, 4)) : years[years.length - 1]);
-  const etab = ctx.establishments.some((e) => e.id === one(sp.etab)) ? one(sp.etab) : "";
-  const nature = /^\d{2}$/.test(one(sp.nature)) ? one(sp.nature) : "";
-  const q = one(sp.q).trim().slice(0, 80);
+  const { years, year, etab, nature, q } = annualFilters(ctx, sp);
   const size = pageSizeOf(one(sp.taille));
   if (!year) {
     return (
@@ -97,7 +72,7 @@ export default async function CollaborateursAnneePage({ params, searchParams }: 
     );
   }
   const al = annualList(d, year, { natures: ctx.natures.codes, establishments: etab ? [etab] : undefined });
-  const rows = al.rows.filter((r) => (!nature || r.contracts.some((c) => c.nature === nature)) && matchesQuery(rowCells(r), q));
+  const rows = filterAnnualRows(al.rows, { nature, q });
   const pg = paginate(rows, pageOf(one(sp.page)), size);
   const persons = new Map(d.persons.map((p) => [p.personKey, p]));
   const contracts = new Map(d.contracts.map((c) => [c.contractKey, c]));

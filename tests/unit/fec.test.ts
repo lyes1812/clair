@@ -71,12 +71,11 @@ describe("contrôles FEC", () => {
     const dot = parseFec(rebuild((r) => { r[1] = r[1].replace(/\|(\d+),(\d\d)\|/, "|$1.$2|"); return r; }));
     expect(dot.warnings.join(" ")).toContain("Séparateur décimal");
   });
-  it("écriture non équilibrée : avertissement, fichier conservé", () => {
+  it("écriture non équilibrée : lue et chiffrée par le lecteur (le refus relève des contrôles F03 et F04)", () => {
     const r = parseFec(rebuild((r) => { r[1] = r[1].replace(/\|(\d+),(\d\d)\|0,00\|/, (_, a, b) => `|${Number(a) + 1},${b}|0,00|`); return r; }));
     expect(r.balanced).toBe(false);
     expect(r.unbalancedEntries).toBe(1);
-    expect(r.warnings.join(" ")).toContain("non équilibrée");
-    expect(r.warnings.join(" ")).toContain("Total des débits");
+    expect(r.unbalancedSample).toEqual([{ journal: "PAI", number: "1", gapCents: 100 }]);
   });
   it("compte sans trois chiffres initiaux : refus", () => {
     expect(() => parseFec(rebuild((r) => { r[1] = r[1].replace("|641100|", "|6A1100|"); return r; }))).toThrow(/CompteNum/);
@@ -85,5 +84,24 @@ describe("contrôles FEC", () => {
     const r = parseFec(bytes(`${lines[0]}\r\nOD|Divers|1|20250101|641100|Salaires|||P1|20250101|Régul|-12,34|0,00|||20250101||\r\nOD|Divers|1|20250101|421000|Personnel|||P1|20250101|Régul|0,00|-12,34|||20250101||\r\n`));
     expect(r.lines[0].debitCents).toBe(-1234);
     expect(r.balanced).toBe(true);
+  });
+});
+
+describe("lettrage et tiers lus tels quels (Cap 13)", () => {
+  const header = "JournalCode\tJournalLib\tEcritureNum\tEcritureDate\tCompteNum\tCompteLib\tCompAuxNum\tCompAuxLib\tPieceRef\tPieceDate\tEcritureLib\tDebit\tCredit\tEcritureLet\tDateLet\tValidDate\tMontantdevise\tIdevise";
+  const row = (num: string, account: string, aux: string, auxLib: string, debit: string, credit: string, let_: string, dateLet: string) =>
+    ["AC", "Achats", num, "20260115", account, "Compte fictif", aux, auxLib, "P1", "20260110", "Facture fictive", debit, credit, let_, dateLet, "20260116", "", ""].join("\t");
+  it("EcritureLet, DateLet et CompAuxLib sont conservés ; un champ vide reste null", () => {
+    const r = parseFec(bytes([header,
+      row("1", "607000", "", "", "100,00", "0,00", "", ""),
+      row("1", "401000", "F001", "Fournisseur fictif", "0,00", "100,00", "AA", "20260220"),
+    ].join("\n")));
+    expect(r.lines.map((l) => [l.auxiliaryAccount, l.auxiliaryLabel, l.lettering, l.letteringDate])).toEqual([
+      [null, null, null, null],
+      ["F001", "Fournisseur fictif", "AA", "2026-02-20"],
+    ]);
+  });
+  it("une DateLet illisible est refusée", () => {
+    expect(() => parseFec(bytes([header, row("1", "401000", "F001", "Fournisseur fictif", "0,00", "100,00", "AA", "2026-02-20")].join("\n")))).toThrow(FecError);
   });
 });

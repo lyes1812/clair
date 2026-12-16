@@ -6,6 +6,8 @@ import { CurrencyProvider } from "@/components/CurrencyPreference";
 import { menuFamilies } from "@/lib/menu";
 import { ROLE_LABELS } from "@/lib/roles";
 import { requireWorkspace } from "@/lib/workspace";
+import { CompanySwitcher } from "@/components/CompanySwitcher";
+import "@/styles/companies.css";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +22,7 @@ export default async function WorkspaceLayout({
   const { session, workspace } = await requireWorkspace(slug);
   return (
     <CurrencyProvider><div className="shell">
+      <a className="skip-link" href="#workspace-content">Aller au contenu</a>
       <aside className="sidebar">
         <div className="sidebar-brand"><Brand /></div>
         <SidebarDrawer>
@@ -39,7 +42,8 @@ export default async function WorkspaceLayout({
       </aside>
       <div className="shell-main">
         <WorkspaceTopBar slug={slug} workspaceName={workspace.name} userName={session.user.name} email={session.user.email} families={menuFamilies(slug)} />
-        <main className="main">{children}</main>
+        {workspace.companies && <CompanySwitcher slug={slug} companies={workspace.companies.filter(c => !c.archivedAt)} selectedId={workspace.company?.id ?? null} />}
+        <main className="main" id="workspace-content" tabIndex={-1}>{children}</main>
       </div>
     </div></CurrencyProvider>
   );

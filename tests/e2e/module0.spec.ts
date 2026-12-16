@@ -12,7 +12,7 @@ const users = {
 };
 const MENU = ["Données", "Collaborateurs", "KPI RH", "Masse salariale", "Hypothèses budgétaires", "Reporting social"];
 // Le titre « Studio RH » est le lien vers la synthèse du Studio RH ; les cinq sous-modules restent exactement ceux de MENU.
-const MENU_LINKS = ["Données", "Studio RH", ...MENU.slice(1), "Studio Finance"];
+const MENU_LINKS = ["Données", "Studio RH", ...MENU.slice(1), "Studio Finance", "Studio Restructuring"];
 
 let slug = "";
 let totpSecret = "";
@@ -45,7 +45,7 @@ test.describe.serial("Module 0 — socle", () => {
     await expect(page.getByTestId("totp-enabled")).toBeVisible();
     await page.getByRole("button", { name: "Continuer" }).click();
 
-    await expect(page).toHaveURL(/\/e\/[a-z0-9-]+\/donnees$/);
+    await expect(page).toHaveURL(/\/e\/[a-z0-9-]+\/donnees(\?societe=[0-9a-f-]{36})?$/);
     slug = page.url().match(/\/e\/([a-z0-9-]+)\//)![1];
     const menu = page.getByTestId("main-menu");
     await expect(menu.getByRole("link")).toHaveText(MENU_LINKS);

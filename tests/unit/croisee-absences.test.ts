@@ -752,10 +752,11 @@ describe("AbsencesView : rendu du modèle", () => {
     for (const id of ["absenteisme", "absenteisme-n1", "douze-mois", "jours-theoriques"]) expect(out).toContain(`data-testid="cx-tile-absences-${id}"`);
     for (const id of Object.values(TABLE_IDS)) expect(out).toContain(`data-testid="cx-table-${id}"`);
     for (const id of [TABLE_IDS.mensuel, TABLE_IDS.conges]) expect(out).toContain(`data-testid="cx-chart-${id}"`);
-    for (const id of ["cartes", "mensuel", "motifs", "tous-motifs", "conges", "a-venir", "non-disponibles"]) expect(out).toContain(`id="cx-absences-${id}"`);
-    for (const id of [PREVU_ARRETS.id, PREVU_SOLDES.id]) expect(out).toContain(`data-testid="cx-prevu-${id}"`);
+    for (const id of ["cartes", "mensuel", "motifs", "tous-motifs", "conges", "a-venir"]) expect(out).toContain(`id="cx-absences-${id}"`);
+    for (const id of [PREVU_ARRETS.id, PREVU_SOLDES.id]) expect(out).not.toContain(`data-testid="cx-prevu-${id}"`);
     expect(out).not.toContain("cx-prevu-absences-non-rattachees");
-    expect(out).toContain(`href="${glossaryHref("demo", "croisee-arrets")}"`);
+    // Le lien de définition des arrêts accompagne le complément actif, rendu
+    // par le panneau serveur et testé séparément de cette vue pure.
     expect(out).toContain("Motifs retenus : test_sickness");
     expect(out).toContain("Taux d'absence, tous motifs");
     expect(out).toContain('data-testid="cx-absences-limites"');

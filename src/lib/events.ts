@@ -15,6 +15,10 @@ export type EventKind =
   | "source.discarded"
   | "dsn.uploaded"
   | "fec.uploaded"
+  | "bank.uploaded"
+  | "aged.uploaded"
+  | "ia.called"
+  | "bank.categorized"
   | "setting.changed"
   | "rh.rebuilt"
   | "rh.rebuild_failed"
@@ -29,7 +33,8 @@ export type EventKind =
   | "budget.bulk_raises"
   | "budget.hypotheses_imported"
   | "budget.reference_saved"
-  | "budget.reference_deleted";
+  | "budget.reference_deleted"
+  | "cap13.exported";
 
 export async function recordEvent(
   workspaceId: string,
@@ -37,13 +42,15 @@ export async function recordEvent(
   kind: EventKind,
   detail: Record<string, unknown> = {},
 ) {
+  const global = kind.startsWith("workspace.") || kind.startsWith("invitation.") || kind.startsWith("member.");
   await withWorkspace(workspaceId, (tx) =>
-    tx.insert(workspaceEvent).values({ workspaceId, actorUserId, kind, detail }),
+    tx.insert(workspaceEvent).values({ workspaceId, actorUserId, kind, detail, ...(global ? { companyId: null } : {}) }),
+    global ? { allCompanies: true } : undefined,
   );
 }
 
 export async function listEvents(workspaceId: string, limit = 50) {
   return withWorkspace(workspaceId, (tx) =>
-    tx.select().from(workspaceEvent).orderBy(desc(workspaceEvent.occurredAt)).limit(limit),
+    tx.select().from(workspaceEvent).orderBy(desc(workspaceEvent.occurredAt)).limit(limit), { allCompanies: true },
   );
 }

@@ -724,7 +724,6 @@ describe("SyntheseView : rendu du modèle selon l'affichage", () => {
       "cx-alerts",
       "cx-alert-budget-depasse",
       "cx-mention-seuils-effectif",
-      "cx-prevu-synthese-commentaire",
       "cx-chart-synthese-composition",
       "cx-table-synthese-composition",
       "cx-synthese-cascade",
@@ -742,6 +741,7 @@ describe("SyntheseView : rendu du modèle selon l'affichage", () => {
       expect(out, tid).toContain(`data-testid="${tid}"`);
     }
     for (const anchor of ["cx-synthese-cartes", "cx-synthese-graphique", "cx-synthese-alertes", "cx-synthese-composition", "cx-synthese-cascade", "cx-synthese-services", "cx-synthese-chiffres"]) expect(out, anchor).toContain(`id="${anchor}"`);
+    expect(out).not.toContain('data-testid="cx-prevu-synthese-commentaire"');
     expect(out).toContain('class="cx-syn"');
     expect(out).toContain('class="panel cx-syn-chart with-graph"');
     expect(out).toContain('href="/x?de=01&amp;a=01"');

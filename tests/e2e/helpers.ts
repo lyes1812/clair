@@ -56,7 +56,7 @@ export async function createWorkspaceAsAdmin(page: Page, name: string) {
   }
   await expect(page.getByTestId("totp-enabled")).toBeVisible(NAV);
   await page.getByRole("button", { name: "Continuer" }).click();
-  await expect(page).toHaveURL(/\/e\/[a-z0-9-]+\/donnees$/, NAV);
+  await expect(page).toHaveURL(/\/e\/[a-z0-9-]+\/donnees(\?societe=[0-9a-f-]{36})?$/, NAV);
   return { slug: page.url().match(/\/e\/([a-z0-9-]+)\//)![1], secret };
 }
 

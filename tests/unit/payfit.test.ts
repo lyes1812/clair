@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ProviderError, type FetchLike } from "@/lib/connectors/http";
-import { createPayFitClient, normalizeLedger, PAYFIT_API, PAYFIT_INTROSPECT, readPayFit } from "@/lib/connectors/payfit/client";
+import { createPayFitClient, normalizeCollaborator, normalizeContract, normalizeLedger, PAYFIT_API, PAYFIT_INTROSPECT, readPayFit } from "@/lib/connectors/payfit/client";
 import { createFixtureFetch } from "@/lib/connectors/payfit/fixture";
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -39,12 +39,106 @@ describe("lecture PayFit complète sur le transport fictif (profil A, photograph
     expect(of("ledger_lines").every((l) => !("employeeFullName" in l.data))).toBe(true);
   });
 
+  it("lit les compléments documentés avec les mêmes droits, sans modifier temps ni paie", () => {
+    expect(of("collaborators")[0].data).toMatchObject({ birthDate: "1984-05-12", gender: "male", insightIssues: [] });
+    expect(of("contracts")[0].data).toMatchObject({ probationEndDate: null, motifRuptureDeContratDsn: null, statutConventionnelDsn: "01", idcc: "9999", fullTimeEquivalent: 1, insightIssues: [] });
+    expect(of("contracts").find(r => r.key.endsWith("003"))?.data).toMatchObject({ motifRuptureDeContratDsn: "031", idcc: null });
+    expect(of("contracts").find(r => r.key.endsWith("004"))?.data.probationEndDate).toBe("2026-05-15");
+  });
+
   it("une clé limitée à la comptabilité signale les collections RH comme indisponibles, avec la raison", async () => {
     const k = "fixture-A-1-compta";
     const r = await readPayFit(createPayFitClient(k, { fetchImpl: createFixtureFetch(k), minIntervalMs: 0 }), ["2024-10"]);
     expect(r.collections.find((c) => c.collection === "collaborators")).toMatchObject({ status: "unavailable", reason: expect.stringContaining("collaborators:read") });
     expect(r.collections.find((c) => c.collection === "ledger_lines")).toMatchObject({ status: "read" });
     expect(r.records.some((x) => x.collection === "collaborators")).toBe(false);
+  });
+});
+
+describe("compléments RH PayFit : champs officiels minimaux", () => {
+  it.each(["male", "female", "other", null, undefined])("conserve le genre documenté %s et sa date de naissance exacte", gender => {
+    const data = normalizeCollaborator({ id: "fictif-person", birthDate: "1984-02-29", gender }).data;
+    expect(data).toMatchObject({ birthDate: "1984-02-29", gender: gender ?? null, insightIssues: [] });
+  });
+
+  it("distingue une nouvelle lecture sans complément d’une ancienne ligne sans ces champs", () => {
+    const data = normalizeCollaborator({ id: "fictif-person" }).data;
+    expect(data).toHaveProperty("birthDate", null);
+    expect(data).toHaveProperty("gender", null);
+    expect(data.insightIssues).toEqual([]);
+    const contract = normalizeContract({ contractId: "fictif-contract" }, false).data;
+    for (const field of ["probationEndDate", "motifRuptureDeContratDsn", "statutConventionnelDsn", "idcc"]) expect(contract).toHaveProperty(field, null);
+    expect(contract.insightIssues).toEqual([]);
+  });
+
+  it.each(["1983-02-29", "31/01/1980", "1980-01-01T00:00:00Z", 1980, {}, "2026-04-31"])("une naissance invalide %s devient n.d. sans sa valeur brute", birthDate => {
+    const data = normalizeCollaborator({ id: "fictif-person", birthDate, gender: "female" }).data;
+    expect(data).toMatchObject({ birthDate: null, gender: "female", insightIssues: ["birthDate"] });
+    expect(JSON.stringify(data)).not.toContain(typeof birthDate === "string" ? birthDate : "undefined");
+  });
+
+  it.each(["Female", "non-binary", "", 1, {}])("un genre inconnu %s reste inconnu sans interprétation", gender => {
+    expect(normalizeCollaborator({ id: "fictif-person", gender }).data).toMatchObject({ gender: null, insightIssues: ["gender"] });
+  });
+
+  it("ne conserve ni NIR, ni adresse, ni date de naissance dépréciée du contrat", () => {
+    const collaborator = normalizeCollaborator({ id: "fictif-person", socialSecurityNumber: "FICTIVE-NIR-NE-PAS-CONSERVER", address: "ADRESSE FICTIVE", birthDate: "1990-01-01", gender: "female" }).data;
+    expect(collaborator).not.toHaveProperty("socialSecurityNumber");
+    expect(collaborator).not.toHaveProperty("address");
+    const contract = normalizeContract({ contractId: "fictif-contract", dateNaissance: "1990-01-01", gender: "male", birthday: "1990-01-01" }, true).data;
+    for (const field of ["dateNaissance", "gender", "birthday", "birthDate"]) expect(contract).not.toHaveProperty(field);
+  });
+
+  it.each(["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"])("conserve le code de statut conventionnel %s, sans déduire cadre depuis dirigeant", statutConventionnelDsn => {
+    expect(normalizeContract({ contractId: "fictif-contract", statutConventionnelDsn, estCadreDirigeant: false }, false).data).toMatchObject({ statutConventionnelDsn, executive: false, insightIssues: [] });
+  });
+
+  it.each(["011", "031", "065", "066", "100", "110", "116", "998", "999"])("conserve le motif DSN documenté %s avec ses zéros", motifRuptureDeContratDsn => {
+    expect(normalizeContract({ contractId: "fictif-contract", motifRuptureDeContratDsn }, false).data).toMatchObject({ motifRuptureDeContratDsn, insightIssues: [] });
+  });
+
+  it("conserve la date d’essai, l’IDCC textuel et les horaires sans exiger d’autre droit", () => {
+    const row = { contractId: "fictif-contract", startDate: "2026-02-15", probationEndDate: "2026-05-15", idcc: "0016", fullTimeEquivalent: .8, standardWeeklyHours: 28, isFullTime: false, workingTimeModality: "standard" };
+    expect(normalizeContract(row, true).data).toMatchObject({ probationEndDate: "2026-05-15", idcc: "0016", fullTimeEquivalent: .8, standardWeeklyHours: 28, insightIssues: [] });
+    expect(normalizeContract({ ...row, idcc: "FICTIF-IDCC-TEXTE" }, false).data).toMatchObject({ probationEndDate: "2026-05-15", idcc: "FICTIF-IDCC-TEXTE", fullTimeEquivalent: null, standardWeeklyHours: null, timeInformation: "scope-missing", insightIssues: [] });
+  });
+
+  it("plusieurs compléments invalides sont isolés et ne remplacent pas les dates contractuelles", () => {
+    const data = normalizeContract({ contractId: "fictif-contract", startDate: "2025-01-01", endDate: "2026-10-31", probationEndDate: "pas-une-date", motifRuptureDeContratDsn: "inconnu", statutConventionnelDsn: "11", idcc: 1234 }, true).data;
+    expect(data).toMatchObject({ startDate: "2025-01-01", endDate: "2026-10-31", probationEndDate: null, motifRuptureDeContratDsn: null, statutConventionnelDsn: null, idcc: null, insightIssues: ["probationEndDate", "motifRuptureDeContratDsn", "statutConventionnelDsn", "idcc"] });
+    expect(JSON.stringify(data)).not.toMatch(/pas-une-date|inconnu|1234/);
+  });
+
+  it("les validations antérieures restent strictes : dates contractuelles, identifiant et types de noms", () => {
+    expect(() => normalizeContract({ contractId: "fictif-contract", startDate: "2026-02-30" }, true)).toThrow();
+    expect(() => normalizeContract({ contractId: "fictif-contract", startDate: "2026-03-01", endDate: "2026-02-28" }, true)).toThrow();
+    expect(() => normalizeCollaborator({ id: "identifiant/invalide", birthDate: "1990-01-01" })).toThrow();
+    expect(() => normalizeCollaborator({ id: "fictif-person", firstName: 123, birthDate: "pas-une-date" })).toThrow();
+  });
+
+  it("une anomalie des compléments laisse la lecture complète et le journal exact disponibles", async () => {
+    const base = createFixtureFetch("fixture-A-1");
+    const fetchImpl: FetchLike = async (url, init) => {
+      const response = await base(url, init);
+      const path = new URL(url).pathname;
+      if (path.endsWith("/collaborators")) {
+        const body = await response.json();
+        body.collaborators = body.collaborators.map((row: object) => ({ ...row, birthDate: "FICTIF-DATE-INVALIDE", gender: "FICTIF-ENUM-INCONNU" }));
+        return json(body);
+      }
+      if (path.endsWith("/contracts-fr")) {
+        const body = await response.json();
+        body.contracts = body.contracts.map((row: object) => ({ ...row, probationEndDate: "FICTIF-DATE-INVALIDE", motifRuptureDeContratDsn: "013" }));
+        return json(body);
+      }
+      return response;
+    };
+    const read = await readPayFit(createPayFitClient("fixture-A-1", { fetchImpl, minIntervalMs: 0 }), ["2024-10"]);
+    expect(read.collections.every(row => row.status === "read")).toBe(true);
+    expect(read.records.find(row => row.collection === "collaborators")?.data).toMatchObject({ birthDate: null, gender: null, insightIssues: ["birthDate", "gender"] });
+    expect(read.records.find(row => row.collection === "contracts")?.data).toMatchObject({ probationEndDate: null, motifRuptureDeContratDsn: null, insightIssues: ["probationEndDate", "motifRuptureDeContratDsn"] });
+    expect(read.records.find(row => row.collection === "ledger_lines" && row.data.contractId === "TEST-A-CONTRACT-001" && row.data.accountId === "641100")?.data.debitCents).toBe(300000);
+    expect(JSON.stringify(read.records)).not.toMatch(/FICTIF-DATE-INVALIDE|FICTIF-ENUM-INCONNU/);
   });
 });
 

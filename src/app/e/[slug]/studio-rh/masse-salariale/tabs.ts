@@ -1,11 +1,15 @@
 export type MsTab = "synthese" | "fixe-variable" | "paie-compta" | "croisee" | "organisation" | "reel" | "suivi" | "ecart" | "analyse";
+export const MS_TAB_GROUPS = [
+  { key: 'synthese', label: 'Synthèse', keys: ['synthese'] },
+  { key: 'decomposition', label: 'Décomposition', keys: ['fixe-variable', 'paie-compta', 'croisee', 'organisation'] },
+  { key: 'ecarts', label: 'Écarts', keys: ['reel', 'suivi', 'ecart', 'analyse'] },
+] as const;
 
-// Entrées de la famille Masse salariale : les trois écrans existants, puis les entrées du cahier dans son ordre. Source unique de
-// l'onglet, du menu général et de la page Prévu : `soon` dit si l'entrée est encore « Prévu » (visible, sans comportement établi ;
-// sa page dit où trouver l'existant et ce qui reste à préciser). « Masse salariale croisée » a sa propre page (croisee/).
+// Entrées partagées par les onglets et le menu général. Les vues livrées gardent
+// explicitement soon:false pour le contrat commun de navigation.
 export const MS_PREVU = [
   { key: "croisee", label: "Masse salariale croisée", path: "/croisee", soon: false },
-  { key: "organisation", label: "MS par organisation", path: "/organisation", soon: true },
-  { key: "reel", label: "Écart réel", path: "/reel", soon: true },
-  { key: "suivi", label: "Suivi réel / budget", path: "/suivi", soon: true },
+  { key: "organisation", label: "Masse salariale par organisation", path: "/organisation", soon: false },
+  { key: "reel", label: "Écart réel", path: "/reel", soon: false },
+  { key: "suivi", label: "Suivi réel / budget", path: "/suivi", soon: false },
 ] as const;

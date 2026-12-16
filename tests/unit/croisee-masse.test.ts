@@ -616,14 +616,14 @@ describe("FixeVariableChapter : rendu du modèle", () => {
     for (const id of ["fixe", "variable", "primes", "stages", "part-primes", "part-salaires"]) expect(html).toContain(`data-testid="cx-tile-fixe-variable-${id}"`);
     for (const id of Object.values(FV)) if (id !== FV.repartition && id !== FV.structure) expect(html).toContain(`data-testid="cx-table-${id}"`);
     for (const id of [FV.repartition, FV.structure, FV.mois, FV.primesMois, FV.primesFamilles]) expect(html).toContain(`data-testid="cx-chart-${id}"`);
-    for (const p of PREVU_FIXE_VARIABLE) expect(html).toContain(`data-testid="cx-prevu-${p.id}"`);
-    for (const b of ["cartes", "composition", "mois", "primes", "libelles", "prevu", "limites"]) expect(html).toContain(`id="cx-fixe-variable-${b}"`);
+    for (const p of PREVU_FIXE_VARIABLE) expect(html).not.toContain(`data-testid="cx-prevu-${p.id}"`);
+    for (const b of ["cartes", "composition", "mois", "primes", "libelles", "limites"]) expect(html).toContain(`id="cx-fixe-variable-${b}"`);
     expect(html).toContain("Part des salaires dans le brut");
     // La rigidité est un indicateur « Prévu » (avec sa raison) ; hors de cette ligne, le mot n'apparaît que dans l'ancre du glossaire
     // (croisee-rigidite) : ni carte ni tableau ne l'affichent.
     const prevu = html.match(/<li data-testid="cx-prevu-fixe-variable-rigidite">.*?<\/li>/s)?.[0] ?? "";
-    expect(prevu).toContain("Rigidité de la rémunération (fixe contractuel et avantages obligatoires)");
-    expect(prevu).toContain("classification fixe / avantages obligatoires absente des sources ; seule la part des salaires dans le brut est calculée");
+    expect(prevu).toBe("");
+    // Rigidité : complément sourcé actif dans CroiseeComplementPanel.
     expect(html.replace(prevu, "").replace(/href="[^"]*"/g, "")).not.toMatch(/rigidit/i);
     expect(html).toContain('data-testid="ms-trend-legend"');
     expect(html).toContain('href="/e/demo/glossaire#def-croisee-rigidite"');
@@ -636,7 +636,7 @@ describe("FixeVariableChapter : rendu du modèle", () => {
     const t = renderFv(fv(), "tableau");
     expect(t).not.toContain('data-testid="cx-chart-');
     expect(t).toContain(`data-testid="cx-table-${FV.libelles}"`);
-    expect(t).toContain('data-testid="cx-fixe-variable-prevu"');
+    expect(t).not.toContain('data-testid="cx-fixe-variable-prevu"');
   });
   it("période n.d. : « n.d. » et sa raison, jamais un montant à zéro inventé ; chapitre n.d. : bloc n.d. avec action", () => {
     const html = renderFv(fv({ cur: CUR_ND, labelsN: null, labelsByMonth: { "2026-01": BY_MONTH["2026-01"] } }));

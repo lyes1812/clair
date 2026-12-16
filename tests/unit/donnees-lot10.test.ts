@@ -26,6 +26,9 @@ const ZONE_FILES = [
   "src/app/e/[slug]/donnees/dsn/page.tsx",
   "src/app/e/[slug]/donnees/dsn/CoverageTable.tsx",
   "src/app/e/[slug]/donnees/fec/page.tsx",
+  "src/app/e/[slug]/donnees/bank/page.tsx",
+  "src/app/e/[slug]/donnees/aged/page.tsx",
+  "src/app/e/[slug]/donnees/bank/categories/page.tsx",
   "src/app/e/[slug]/donnees/fec/ExercisesTable.tsx",
   "src/app/e/[slug]/donnees/Forms.tsx",
   "src/app/e/[slug]/donnees/ui.tsx",
@@ -41,12 +44,13 @@ const ZONE_FILES = [
   "src/app/e/[slug]/membres/page.tsx",
   "src/app/e/[slug]/membres/Forms.tsx",
   "src/app/e/[slug]/studio-rh/reporting-social/page.tsx",
+  "src/app/e/[slug]/studio-rh/reporting-social/BdeseView.tsx",
 ];
 
 describe("Glossaire « Données » : entrées déplacées depuis les écrans", () => {
   it("chaque identifiant cité par les écrans existe, dans la famille « Données », avec un id kebab-case unique dans tout le glossaire", () => {
     const ids = Object.values(DONNEES_TERMS);
-    expect(ids).toHaveLength(27);
+    expect(ids).toHaveLength(31);
     expect(GLOSSARY_DONNEES.map((e) => e.id).sort()).toEqual([...ids].sort());
     for (const id of ids) {
       expect(id, id).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
@@ -120,8 +124,8 @@ describe("Glossaire « Données » : entrées déplacées depuis les écrans", (
       [DONNEES_TERMS.profils, "Éditeur : lance les lectures des sources, dépose les fichiers et saisit les hypothèses."],
       [DONNEES_TERMS.invitation, "Il expire au bout de 7 jours"],
       [DONNEES_TERMS.journal, "Les 30 derniers événements"],
-      [DONNEES_TERMS.bdese, "ne valide aucune obligation légale"],
-      [DONNEES_TERMS.bdese, "chapitre 07 est abrégé"],
+      [DONNEES_TERMS.bdese, "ne constituent ni une attestation de conformité"],
+      [DONNEES_TERMS.bdese, "sur l'horizon N-2 à N+3"],
     ];
     for (const [id, phrase] of repere) expect(glossaryEntry(id)!.definition, `${id} : ${phrase}`).toContain(phrase);
   });
@@ -236,8 +240,8 @@ describe("Données : écrans sans narratif, avec renvoi au glossaire", () => {
   });
 
   it("titres suivis d'un « ? » : l'identifiant qui nomme une section ne porte que le titre, jamais le lien", () => {
-    const rs = read("src/app/e/[slug]/studio-rh/reporting-social/page.tsx");
-    expect(rs).toContain('<span id="rs-chapitres">Chapitres</span><GlossaryLink');
+    const rs = read("src/app/e/[slug]/studio-rh/reporting-social/BdeseView.tsx");
+    expect(rs).toContain('<span id="rs-chapitres">BDESE · {dossier.year}</span><GlossaryLink');
     expect(rs).not.toContain('<h2 id="rs-chapitres">');
     // Les trois extraits de la page d'une lecture renvoient à la même entrée du glossaire.
     const sync = read("src/app/e/[slug]/donnees/synchro/[id]/page.tsx");
@@ -322,7 +326,7 @@ describe("Données : écrans sans narratif, avec renvoi au glossaire", () => {
 
     const dsn = renderToStaticMarkup(h(FileUploadForm, { slug: "demo", kind: "dsn" }));
     expect(dsn).toContain(">Fichiers DSN</label>");
-    expect(dsn).toContain("Norme P25V01 ou P26V01 · 24 fichiers et 4 Mo par fichier au plus.");
+    expect(dsn).toContain("DSN dès janvier 2023 : P23V01, P24V01, P25V01 ou P26V01 · 24 fichiers par dépôt et 4 Mo par fichier au plus.");
     expect(dsn).toContain("Déposer et prévisualiser");
     const fec = renderToStaticMarkup(h(FileUploadForm, { slug: "demo", kind: "fec" }));
     expect(fec).toContain(">Fichiers FEC</label>");

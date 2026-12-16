@@ -42,7 +42,7 @@ async function asMember(browser: Browser, user: { name: string; email: string },
   await signUp(p, user);
   await p.goto(invitationPath);
   await p.getByRole("button", { name: "Accepter l'invitation" }).click();
-  await expect(p).toHaveURL(/\/donnees$/);
+  await expect(p).toHaveURL(/\/donnees(\?societe=[0-9a-f-]{36})?$/);
   return { ctx, page: p };
 }
 

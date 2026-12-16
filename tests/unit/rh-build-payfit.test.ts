@@ -31,8 +31,9 @@ describe("référentiel PayFit — profil A, photographie 1", async () => {
     // La provenance cite le champ de l'enregistrement conservé (executive), pas le nom brut de l'API.
     expect(c1.provenance.executive?.path).toBe("executive");
     const c3 = byKey(b.contracts, "CONTRACT-003");
-    expect(c3).toMatchObject({ statusSource: "ARCHIVED", endStatus: "known", nature: "02", endDate: "2025-12-31", endReason: null });
-    expect(c3.fieldsNd.endReason).toMatchObject({ code: "not-in-source" });
+    expect(c3).toMatchObject({ statusSource: "ARCHIVED", endStatus: "known", nature: "02", endDate: "2025-12-31", endReason: "031" });
+    expect(c3.fieldsNd.endReason).toBeUndefined();
+    expect(c3.provenance.endReason?.path).toBe("motifRuptureDeContratDsn");
   });
 
   it("personnes : libellés d'affichage avec provenance, équipe n.d. (non renseignée)", () => {
@@ -43,12 +44,13 @@ describe("référentiel PayFit — profil A, photographie 1", async () => {
     expect(p.fieldsNd.usageName).toMatchObject({ code: "not-in-source" });
   });
 
-  it("événements : 8 entrées et la sortie du 003 au 31/12/2025, motif n.d.", () => {
+  it("événements : 8 entrées et la sortie du 003 au 31/12/2025, motif déclaré", () => {
     expect(b.events.filter((e) => e.kind === "entry")).toHaveLength(8);
     const exits = b.events.filter((e) => e.kind === "exit");
     expect(exits).toHaveLength(1);
-    expect(exits[0]).toMatchObject({ contractKey: "payfit:TEST-A-CONTRACT-003", date: "2025-12-31", month: "2025-12", nature: "02", endReason: null });
-    expect(exits[0].fieldsNd.endReason?.code).toBe("not-in-source");
+    expect(exits[0]).toMatchObject({ contractKey: "payfit:TEST-A-CONTRACT-003", date: "2025-12-31", month: "2025-12", nature: "02", endReason: "031" });
+    expect(exits[0].fieldsNd.endReason).toBeUndefined();
+    expect(exits[0].provenance.endReason?.path).toBe("motifRuptureDeContratDsn");
     expect(exits[0].flags).toEqual([]);
     const e4 = b.events.find((e) => e.contractKey === "payfit:TEST-A-CONTRACT-004")!;
     expect(e4).toMatchObject({ kind: "entry", date: "2026-02-15", flags: [] });

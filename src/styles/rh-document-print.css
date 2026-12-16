@@ -1,0 +1,36 @@
+@media print {
+  @page clair-rh-document { size: A4 portrait; margin: 11mm; }
+  body:has(:is(.equality-page,.bdese-page,.pyramid-view,.payroll-book)) {
+    page: clair-rh-document;
+    background: #fff;
+    color: #111;
+    font-size: 9pt;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  body:has(:is(.equality-page,.bdese-page,.pyramid-view,.payroll-book)) :is(.sidebar,.ws-topbar,.skip-link,.tabs) { display: none !important; }
+  body:has(:is(.equality-page,.bdese-page,.pyramid-view,.payroll-book)) :is(.shell,.shell-main,.main) {
+    display: block !important;
+    position: static;
+    width: auto;
+    max-width: none;
+    min-width: 0;
+    height: auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
+  body:has(:is(.equality-page,.bdese-page,.pyramid-view,.payroll-book)) .rs-page { page: auto; }
+  body:has(:is(.equality-page,.bdese-page,.pyramid-view,.payroll-book)) .company-scope-bar { background: transparent; border: 0; padding: 0 0 8pt; }
+  .equality-page .eq-calc-panel { display: block; }
+  .equality-page .eq-calc-panel > * + * { margin-top: 10pt; }
+  .equality-page .eq-calc-panel > .panel { padding: 8pt; }
+  .equality-page table { width: 100%; table-layout: fixed; font-size: 8pt; }
+  .equality-page :is(th,td) { min-width: 0; max-width: none; padding: 5pt; white-space: normal; overflow-wrap: anywhere; }
+  .equality-page tr { break-inside: avoid; }
+  .equality-page :is(.eq-calc-metrics,.facts) { font-size: 8pt; }
+  .payroll-book .book-table :is(th,td) { font-size: 7.5pt; line-height: 1.35; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  .payroll-book :is(.book-source > div,.book-sub) { min-width: 0; font-size: inherit; }
+  .pyramid-view :is(.pyramid-method,.kpi-vigilance)::details-content { display: block !important; content-visibility: visible !important; }
+}

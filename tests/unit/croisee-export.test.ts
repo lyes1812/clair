@@ -75,8 +75,15 @@ const mocks = vi.hoisted(() => ({
   services: vi.fn(),
   lastSync: vi.fn(),
   activeSync: vi.fn(),
+  complements: vi.fn(async (_ctx?: unknown) => [] as import("@/lib/export/xlsx").SheetSpec[]),
+  projectWorkbook: vi.fn(),
+  libraryWorkbook: vi.fn(),
 }));
+vi.mock("@/app/e/[slug]/studio-rh/masse-salariale/croisee/CroiseeComplement-data", () => ({ loadCroiseeComplementSheets: (...args: unknown[]) => mocks.complements(args[0]) }));
+vi.mock("@/lib/croisee/projects", () => ({ croiseeProjectsWorkbook: (...args: unknown[]) => mocks.projectWorkbook(...args) }));
+vi.mock("@/lib/croisee/library-data", () => ({ croiseeLibraryWorkbook: (...args: unknown[]) => mocks.libraryWorkbook(...args) }));
 vi.mock("@/lib/workspace", () => ({
+  workspaceDisplayName: (w: { name: string; company?: { name: string } | null }) => w.company && w.company.name !== w.name ? `${w.name} · ${w.company.name}` : w.name,
   requireWorkspace: async (slug: string) => ({ session: {}, workspace: { id: "w1", name: "Espace fictif", slug, role: "reader" } }),
 }));
 vi.mock("@/app/e/[slug]/studio-rh/masse-salariale/croisee/context", async (orig) => ({
@@ -482,7 +489,7 @@ describe("registre : la fonction mémoïsée du chapitre, celle qu'appelle l'éc
       "paie-compta": paieComptaModel,
       effets: effetsModel,
     } as const;
-    expect(CHAPTERS.filter((c) => c.statut === "vivant").map((c) => c.id)).toEqual(Object.keys(models));
+    expect(CHAPTERS.filter((c) => c.filtres).map((c) => c.id)).toEqual(Object.keys(models));
     for (const [id, m] of Object.entries(models)) expect(CROISEE_EXPORTS[id as keyof typeof models]!.model, id).toBe(m);
     expect(CROISEE_EXPORTS.services!.sorted).toBe(true);
     expect(CROISEE_EXPORTS.services!.defaultSort).toEqual({ table: "services", key: "n", dir: "desc" });
@@ -529,10 +536,10 @@ describe("registre : la fonction mémoïsée du chapitre, celle qu'appelle l'éc
     expect(await sourceUses(ctx, CROISEE_EXPORTS.synthese!)).toEqual(["rh", "journal"]);
     expect(await sourceUses(routeCtx({ chapitre: "synthese" }, async () => ({ input: null, unavailable: null, source: "dsn" })), CROISEE_EXPORTS.synthese!)).toEqual(["rh", "journal", "budget", "scenario"]);
   });
-  it("chapitre inconnu ou « Prévu » : refusé avec la raison ; absent : Synthèse", () => {
+  it("chapitre inconnu refusé ; Projet et Bibliothèque ont un classeur ; absent : Synthèse", () => {
     expect(chapterExport("inconnu")).toEqual({ kind: "unknown", reason: "Chapitre inconnu : inconnu." });
-    expect(chapterExport("restructuration")).toEqual({ kind: "prevu", id: "restructuration", reason: "Chapitre 09 · Restructuration : « Prévu », aucun tableau à exporter dans cette version." });
-    expect(chapterExport("juridique").kind).toBe("prevu");
+    expect(chapterExport("restructuration")).toEqual({ kind: "workbook", id: "restructuration" });
+    expect(chapterExport("juridique").kind).toBe("workbook");
     expect(chapterExport(undefined)).toMatchObject({ kind: "ok", id: "synthese" });
     expect(chapterExport("services")).toMatchObject({ kind: "ok", id: "services" });
   });
@@ -674,6 +681,40 @@ describe("route d'export de la Masse salariale croisée", () => {
     mocks.activeSync.mockReset().mockResolvedValue(null);
   });
 
+  it.each(["restructuration", "juridique"] as const)("%s : classeur des sélections propres au chapitre, même sans période de paie", async chapter => {
+    const ctx = routeCtx({ chapitre: chapter });
+    ctx.period = null;
+    ctx.state = { chapitre: chapter, societe: "00000000-0000-4000-8000-000000000001", reference: "r1", projet: "p1", jq: "congés", jtheme: "temps", jfavoris: "1" };
+    const spec = { title: "Classeur FICTIF", workspaceName: "Espace fictif · Société A", generatedAt: "2026-12-04T10:00:00Z", sheets: [{ name: "Données", columns: [{ key: "d", header: "Donnée", kind: "text" as const }], rows: [["Référence fictive"]] }], filters: [{ label: "Société", value: "Société A" }], sources: [], definitions: [] };
+    const loader = chapter === "juridique" ? mocks.libraryWorkbook : mocks.projectWorkbook;
+    loader.mockResolvedValue(spec);
+    mocks.ctx.mockResolvedValue(ctx);
+    const options = await croiseeExportOptions(ctx);
+    expect(options).toHaveLength(1);
+    expect(new URL(options[0].href!, "https://test.invalid").searchParams.get("societe")).toBe(ctx.state.societe);
+    const res = await call(`chapitre=${chapter}&format=xlsx`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toContain("no-store");
+    const workbook = await load(Buffer.from(await res.arrayBuffer()));
+    expect(workbook.getWorksheet("Données")).toBeDefined();
+    expect(loader).toHaveBeenCalledWith(ctx, expect.any(String));
+    expect((await call(`chapitre=${chapter}&format=csv&tableau=absent`)).status).toBe(422);
+  });
+
+  it("le classeur garde les compléments même si le modèle initial est n.d. ; les anciennes mentions Prévu sont retirées", async () => {
+    const ctx = routeCtx({ chapitre: "services" });
+    ctx.workspace.company = { id: "00000000-0000-4000-8000-000000000001", name: "Société FICTIVE A" } as never;
+    const supplement = { name: "Compléments documentés", columns: [{ key: "v", header: "Valeur documentée", kind: "text" as const }], rows: [["Commentaire FICTIF"]] };
+    mocks.complements.mockResolvedValue([supplement]);
+    const out = await croiseeExport(ctx, { ...CROISEE_EXPORTS.services!, model: async () => ({ ...MODEL, chapter: "services", nd: { reason: "Journal non disponible." } }) }, { format: "xlsx", generatedAt: "2026-12-04T10:00:00Z" });
+    expect(out.kind).toBe("xlsx");
+    if (out.kind !== "xlsx") throw new Error("Classeur attendu");
+    expect(out.spec.workspaceName).toContain("Société FICTIVE A");
+    expect(out.spec.sheets.some(s => s.rows.some(row => row.includes("Commentaire FICTIF")))).toBe(true);
+    expect(out.spec.sheets.find(s => s.name === ND_SHEET)?.rows.flat()).not.toContain("Prévu");
+    mocks.complements.mockResolvedValue([]);
+  });
+
   it("CSV « Exporter les services » : en-têtes et cellules de l'écran, cas de référence écrit à la main ; texte protégé, écart négatif en nombre", async () => {
     const res = await call("chapitre=services&annee=2026&de=01&a=01&format=csv&tableau=services");
     expect(res.status).toBe(200);
@@ -737,10 +778,7 @@ describe("route d'export de la Masse salariale croisée", () => {
     expect(csvLines(Buffer.from(await res.arrayBuffer()).toString("utf8")).map((l) => split(l)[0])).toEqual(["Service", "'=Bureau", "Atelier", "Total"]);
   });
 
-  it("chapitre « Prévu » ou inconnu : 404 avec la raison, sans aucune lecture ; format inconnu ou CSV sans tableau : 400", async () => {
-    const prevu = await call("chapitre=restructuration&format=xlsx");
-    expect(prevu.status).toBe(404);
-    expect(await prevu.text()).toContain("« Prévu »");
+  it("chapitre inconnu : 404 avec la raison, sans aucune lecture ; format inconnu ou CSV sans tableau : 400", async () => {
     const unknown = await call("chapitre=inconnu");
     expect(unknown.status).toBe(404);
     expect(await unknown.text()).toBe("Chapitre inconnu : inconnu.");

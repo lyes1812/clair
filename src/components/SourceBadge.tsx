@@ -1,24 +1,30 @@
 import { dateTimeFmt, PROVIDER_LABELS } from "@/lib/connectors/labels";
 import type { SourceResolution } from "@/lib/sources";
 
-// Affiché sur chaque écran qui dépend d'une source : laquelle fait foi, et pourquoi.
-export function SourceBadge({ resolution, slug }: { resolution: SourceResolution; slug: string }) {
-  const routineReason = resolution.mode === "auto" && (resolution.chosen === "payfit" || resolution.chosen === "pennylane")
+// Source et date de lecture ; la raison ne complète le bandeau que si elle apporte une limite utile.
+export function SourceBadge({ resolution, slug, compact = false }: { resolution: SourceResolution; slug: string; compact?: boolean }) {
+  const automaticConfirmation = resolution.mode === "auto" && (resolution.chosen === "payfit" || resolution.chosen === "pennylane")
     && resolution.apiApplied && !resolution.filesApplied && !!resolution.appliedAt
     && resolution.reason === "API connectée et appliquée.";
+  const manualConfirmation = !!resolution.chosen && (
+    (resolution.mode === "api" && resolution.apiApplied && resolution.reason === "Lecture API appliquée.")
+    || (resolution.mode === "files" && resolution.filesApplied && resolution.reason === "Fichiers appliqués.")
+  );
   return (
     <p className="source-badge" data-testid={`source-badge-${resolution.domain}`}>
       <span>Source :</span>
       {resolution.chosen ? (
-        <strong>{PROVIDER_LABELS[resolution.chosen]}{resolution.appliedAt ? ` — lecture appliquée le ${dateTimeFmt.format(resolution.appliedAt)}` : ""}</strong>
+        <strong>
+          {compact ? <a href={`/e/${slug}/donnees`}>{PROVIDER_LABELS[resolution.chosen]}</a> : PROVIDER_LABELS[resolution.chosen]}
+          {resolution.appliedAt ? ` — lecture appliquée le ${dateTimeFmt.format(resolution.appliedAt)}` : ""}
+        </strong>
       ) : (
         <strong>n.d.</strong>
       )}
-      {!routineReason && <span>
+      {(!compact || !resolution.chosen) && !automaticConfirmation && !manualConfirmation && <span>
         — {resolution.reason}
-        {resolution.mode !== "auto" && resolution.modeSetAt ? ` Choix forcé par l'administrateur le ${dateTimeFmt.format(resolution.modeSetAt)}.` : ""}
       </span>}
-      <a href={`/e/${slug}/donnees`}>Données</a>
+      {(!compact || !resolution.chosen) && <a href={`/e/${slug}/donnees`}>Données</a>}
     </p>
   );
 }

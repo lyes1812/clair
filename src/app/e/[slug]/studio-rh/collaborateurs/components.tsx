@@ -1,16 +1,22 @@
+import { Suspense } from "react";
+import { CollaboratorExportActions } from "./CollaboratorExportActions";
+import { endText } from "./export-selection";
+export { endText } from "./export-selection";
 import { FamilyTabs } from "@/components/FamilyTabs";
+import { DropdownMenu } from "@/components/DropdownMenu";
+import { TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { GlossaryLink } from "@/components/GlossaryLink";
 import { SourceBadge } from "@/components/SourceBadge";
 import { dateTimeFmt } from "@/lib/connectors/labels";
-import { formatDate, formatMonth, monthsBetween } from "@/lib/dates";
+import { formatDate, formatMonth } from "@/lib/dates";
 import { contractNatureLabel, endReasonLabel } from "@/lib/dsn/labels";
 import { STUDIO_RH_ITEMS } from "@/lib/nav";
 import { findingLabel } from "@/lib/rh/findings";
 import type { EventRow, RowState } from "@/lib/rh/headcount";
 import { fieldView, type ContractDraft, type FieldView, type FindingDraft, type PersonDraft, type Provenance, type Traced as TracedRow } from "@/lib/rh/referential/types";
 import { EVENT_FLAG_LABELS, personLabel, type CollabContext, type Shown } from "@/lib/rh/view";
-import { atLeast, clearMonths, monthRangeLabel, PAGE_SIZES, tileFoot } from "@/lib/viz/collaborateurs";
+import { atLeast, clearMonths, PAGE_SIZES, tileFoot } from "@/lib/viz/collaborateurs";
 
 // Composants partagés des écrans Collaborateurs : en-tête (source, limites de la lecture), valeurs tracées, constats. Les définitions sont au glossaire.
 const ITEM = STUDIO_RH_ITEMS.find((i) => i.path === "studio-rh/collaborateurs")!;
@@ -54,22 +60,6 @@ export function PayfitHistoryNotice({ ctx }: { ctx: CollabContext }) {
   );
 }
 
-// Résumé d'une ligne de chaque limite de lecture (visible quand le bloc est replié).
-function limitResumes(ctx: CollabContext): string[] {
-  const out: string[] = [];
-  const r = rawHistory(ctx);
-  if (r) {
-    const l = r.h.limit;
-    out.push(
-      l
-        ? `Historique PayFit tel que renvoyé par l'API : pour ${monthRangeLabel(monthsBetween(l.lowerFrom, l.lowerTo))}, les contrats archivés depuis plus de 12 mois manquent ; effectifs, ETP et sorties peuvent être sous-estimés, entrées, turnover et absentéisme faussés.`
-        : "Historique PayFit tel que renvoyé par l'API : aucun mois de la lecture n'est antérieur à la limite de conservation.",
-    );
-  }
-  if (ctx.switchedAt) out.push(`Source RH changée le ${dateTimeFmt.format(ctx.switchedAt)}.`);
-  return out;
-}
-
 export function BuildInfo({ ctx }: { ctx: CollabContext }) {
   const d = ctx.data;
   if (!d) return null;
@@ -79,7 +69,7 @@ export function BuildInfo({ ctx }: { ctx: CollabContext }) {
     parts.push(`Lecture appliquée le ${ctx.source.appliedAt ? dateTimeFmt.format(ctx.source.appliedAt) : "n.d."}`);
     parts.push(`date de référence ${formatDate(b.referenceDate)}`);
     parts.push(`mois lus ${b.inputs.scopeMonths.length ? `${b.inputs.scopeMonths[0]} → ${b.inputs.scopeMonths[b.inputs.scopeMonths.length - 1]}` : "aucun"}`);
-    parts.push(`société PayFit : ${b.inputs.company?.name ?? "n.d."} (une société par espace)`);
+    parts.push(`société PayFit : ${b.inputs.company?.name ?? "n.d."} (société sélectionnée)`);
   } else {
     const n = b.inputs.syncs.length;
     const last = b.inputs.syncs.map((s) => s.decidedAt).filter((x): x is string => !!x).sort().pop();
@@ -93,51 +83,55 @@ export function BuildInfo({ ctx }: { ctx: CollabContext }) {
   return <p className="desc" data-testid="rh-build-info">{parts.join(" · ")}</p>;
 }
 
-// En-tête des écrans Collaborateurs. Les limites de la lecture tiennent dans un seul bloc repliable (résumé visible) ; une
-// page « Prévu » (prevu) n'affiche aucune donnée : ni limites de lecture, ni définitions.
-export function CollabHeader({ ctx, tab, prevu = false, children }: { ctx: CollabContext; tab: TabId | null; prevu?: boolean; children?: ReactNode }) {
+// En-tête compact : source et date visibles ; les points de vigilance se consultent à la demande.
+// Une page « Prévu » n'affiche aucune information de lecture.
+export function CollabHeader({ ctx, tab, prevu = false, notices = [], children }: { ctx: CollabContext; tab: TabId | null; prevu?: boolean; notices?: string[]; children?: ReactNode }) {
   const { slug, source } = ctx;
   const state = ctx.state;
-  const resumes = limitResumes(ctx);
-  const n = resumes.length;
+  const historyLimit = rawHistory(ctx)?.h.limit;
+  const extraNotices = [...new Set(notices)];
+  const n = Number(!!historyLimit) + Number(!!ctx.switchedAt) + extraNotices.length;
   return (
     <>
       <div className="collab-head">
         <span className="label">Studio RH</span>
         <h1>{ITEM.label}</h1>
-        <SourceBadge resolution={source} slug={slug} />
-        {ctx.data && !prevu && (
-          <details className={n ? "collab-read-details collab-limits" : "collab-read-details"} data-testid="collab-read-details" open={!!ctx.switchedAt}>
-            <summary>
-              {n ? (
-                <>
-                  <span className="collab-limits-title">Limites de la lecture ({n})</span>
-                  <span className="collab-limits-resume" data-testid="collab-limits-resume">{resumes.join(" ")}</span>
-                </>
-              ) : (
-                <>Détail de la lecture{ctx.data.build.referenceDate ? ` · date de référence ${formatDate(ctx.data.build.referenceDate)}` : ""}</>
-              )}
-            </summary>
-            <div className="collab-limits-body">
-              {rawHistory(ctx) && (
-                <p className="collab-limit" data-testid="payfit-history-notice">
-                  <PayfitHistoryText ctx={ctx} />
-                </p>
-              )}
+        {ctx.data && ctx.workspace?.company?.id && <Suspense fallback={null}><CollaboratorExportActions slug={slug} companyId={ctx.workspace.company.id}/></Suspense>}
+        <div className="collab-source-line">
+          <SourceBadge resolution={source} slug={slug} compact />
+          {ctx.data && !prevu && <DropdownMenu
+            className={`collab-context-help${n ? " has-vigilance" : ""}`}
+            testid="collab-read-details"
+            label={<>
+              {n > 0 && <span className="collab-help-symbol"><TriangleAlert size={14} aria-hidden="true" /></span>}
+              <span>{n ? `Vigilance (${n})` : "Informations sur la lecture"}</span>
+              <span className="collab-help-mark" aria-hidden="true">?</span>
+            </>}
+          >
+            <div className="collab-help-body">
+              {historyLimit && <section className="collab-help-item" data-testid="payfit-history-notice">
+                <h2>Historique incomplet</h2>
+                <p>{historyLimit.exactFrom ? `Avant le ${formatDate(historyLimit.exactFrom)}, certains contrats archivés depuis plus de 12 mois sont absents de l’historique PayFit.` : "Certains contrats archivés depuis plus de 12 mois sont absents de l’historique PayFit."}</p>
+                <p>Effectifs, ETP et sorties peuvent être sous-estimés. Entrées, turnover et absentéisme peuvent être faussés.</p>
+                <a href={`/e/${slug}/parametres#payfit-historique`}>Vérifier la couverture historique</a>
+              </section>}
               {ctx.switchedAt && (
-                <p className="collab-limit" data-testid="source-switch-notice">
-                  Source RH changée le {dateTimeFmt.format(ctx.switchedAt)} par un administrateur ({source.reason}). Les identifiants PayFit et DSN sont distincts : aucun lien n'est conservé entre les deux référentiels.
-                </p>
+                <section className="collab-help-item" data-testid="source-switch-notice">
+                  <h2>Changement de source</h2>
+                  <p>Les référentiels PayFit et DSN ne sont pas rapprochés. Les comparaisons entre ces deux sources ne sont pas disponibles.</p>
+                </section>
               )}
-              {n > 0 && <strong className="collab-limits-sub">Détail de la lecture{ctx.data.build.referenceDate ? ` · date de référence ${formatDate(ctx.data.build.referenceDate)}` : ""}</strong>}
-              <BuildInfo ctx={ctx} />
-              <p className="desc" data-testid="rh-natures">
-                Natures comptées dans l'effectif : {ctx.natures.codes.map((c) => contractNatureLabel(c)).join(", ")} — {ctx.natures.origin === "default" ? "valeur par défaut validée" : "modifiée par un administrateur"} · <a href={`/e/${ctx.slug}/parametres`}>Paramètres</a>
-                <GlossaryLink slug={ctx.slug} term="natures" />
-              </p>
+              {extraNotices.length > 0 && <section className="collab-help-item" data-testid="exploration-notices">
+                <h2>Lecture de cette vue</h2>
+                <ul>{extraNotices.map(notice => <li key={notice}>{notice}</li>)}</ul>
+              </section>}
+              <nav className="collab-help-links" aria-label="Sources et règles de lecture">
+                <a href={`/e/${slug}/donnees`}>Sources et synchronisations</a>
+                <a href={`/e/${slug}/parametres#effectif`}>Définition de l’effectif</a>
+              </nav>
             </div>
-          </details>
-        )}
+          </DropdownMenu>}
+        </div>
       </div>
       {!source.chosen && (
         <section className="placeholder" data-testid="collaborateurs-nd">
@@ -331,7 +325,7 @@ export function ListToolbar({ testid, label, hidden, q, size, resetHref, submitL
 
 // Nom du collaborateur (lien) et, en ligne secondaire, l'identifiant technique de la source. `inline` : les deux sur une même
 // ligne (listes à puces).
-export function PersonCell({ person, contract, slug, inline = false }: { person: PersonDraft | null; contract: ContractDraft; slug: string; inline?: boolean }) {
+export function PersonCell({ person, contract, slug, inline = false, compact = false }: { person: PersonDraft | null; contract: ContractDraft; slug: string; inline?: boolean; compact?: boolean }) {
   if (!person) {
     return (
       <span>
@@ -344,7 +338,7 @@ export function PersonCell({ person, contract, slug, inline = false }: { person:
   return (
     <span className={inline ? "collab-person-cell inline" : "collab-person-cell"}>
       <a href={personHref(slug, person.personKey)}>{label ?? <span className="nd">n.d. — {person.fieldsNd.familyName?.reason ?? "nom absent"}</span>}</a>{" "}
-      <ShortId id={person.externalId} sub={!inline} />
+      {!compact && <ShortId id={person.externalId} sub={!inline} />}
     </span>
   );
 }
@@ -355,16 +349,11 @@ export function ShortId({ id, sub = false }: { id: string; sub?: boolean }) {
   return id.length > 24 ? <code className={cls} title={id}>{id.slice(0, 8)}…</code> : <code className={cls}>{id}</code>;
 }
 
-export function Nature({ code }: { code: string | null }) {
-  return code === null ? <span className="nd">nature : n.d.</span> : <span>{contractNatureLabel(code)}</span>;
+export function Nature({ code, compact = false }: { code: string | null; compact?: boolean }) {
+  return code === null ? <span className="nd">nature : n.d.</span> : <span>{compact ? contractNatureLabel(code).replace(/\s*\(\d{2}\)$/, "") : contractNatureLabel(code)}</span>;
 }
 
 // Texte de la colonne « Fin » (mêmes mots que EndCell, sans balisage ni provenance) : sert à la recherche sur toutes les colonnes.
-export function endText(c: ContractDraft): string {
-  if (c.endDate) return `${formatDate(c.endDate)} ${c.endReason ? endReasonLabel(c.endReason) : `motif : n.d. — ${c.fieldsNd.endReason?.reason ?? "non renseigné"}`}`;
-  if (c.endStatus === "none_cdi") return "sans terme (CDI)";
-  return `n.d. — ${c.fieldsNd.endDate?.reason ?? (c.endStatus === "unpositioned" ? "contrat non positionnable" : "fin non renseignée")}`;
-}
 
 // Fin de contrat. `short` (cellule de tableau) : « n.d. » court ; l'appelant dit la raison une fois sous le tableau (voir endNd).
 export function EndCell({ c, slug, prov = true, short = false }: { c: ContractDraft; slug: string; prov?: boolean; short?: boolean }) {

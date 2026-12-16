@@ -47,12 +47,14 @@ const mocks = vi.hoisted(() => ({
   budgets: { value: [] as unknown[] },
   getScenario: vi.fn(),
 }));
-vi.mock("@/lib/workspace", () => ({
+vi.mock("@/lib/workspace", async (original) => ({
+  ...(await original<typeof import("@/lib/workspace")>()),
   requireWorkspace: async (slug: string) => ({ session: {}, workspace: { id: "w1", name: "Espace fictif", slug, role: mocks.role.value } }),
 }));
 vi.mock("@/lib/rh/kpi-context", () => ({ loadKpiContext: async () => mocks.kpiCtx.value }));
 vi.mock("@/lib/payroll/context", () => ({ loadPayrollContext: async () => mocks.payCtx.value }));
 vi.mock("@/lib/payroll/non-recurring-store", () => ({ listActualEvents: async () => [], actualEventVersion: () => "fictif" }));
+vi.mock("@/lib/payroll/rc-payslips-store", () => ({ getRcPayslipScan: async () => null }));
 vi.mock("@/app/e/[slug]/studio-rh/masse-salariale/actual-actions", () => ({ saveActualEventAction: async () => ({ ok: "fictif" }) }));
 vi.mock("@/lib/connectors/sync", () => ({
   lastSync: async (_w: string, p: string) => (p === "payfit" || p === "dsn" ? { status: "applied", startedAt: new Date("2026-01-15T09:00:00Z"), finishedAt: new Date("2026-01-15T09:12:00Z") } : null),
@@ -375,9 +377,10 @@ describe("Masse salariale › Synthèse : export Excel", () => {
     const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ slug: "demo" }), searchParams: Promise.resolve({ annee: "2026", de: "01", a: "02" }) }));
     const table = html.slice(html.indexOf('data-testid="ms-monthly-table"'), html.indexOf("</table>", html.indexOf('data-testid="ms-monthly-table"')));
     expect([...table.matchAll(/<tr data-month="(\d{4}-\d{2})"/g)].map((m) => m[1])).toEqual(s.cur.months.map((r) => r.month));
-    // Bouton d'export : à côté de l'Affichage, mêmes paramètres que l'écran.
+    // Export dans les actions de page, mêmes paramètres que l'écran ; la bascule d'affichage reste disponible.
     expect(html).toContain('href="/e/demo/studio-rh/masse-salariale/export?annee=2026&amp;de=01&amp;a=02&amp;format=xlsx" data-testid="ms-export-xlsx"');
-    expect(html.indexOf('data-testid="ms-affichage"')).toBeLessThan(html.indexOf('data-testid="ms-export"'));
+    expect(html).toContain('data-testid="ms-affichage"');
+    expect(html.indexOf('data-testid="ms-page-actions"')).toBeLessThan(html.indexOf('data-testid="ms-export"'));
   });
 
   it("cas de référence écrit à la main (janvier 2026, février 2026, période) et tableaux par service", async () => {

@@ -8,6 +8,7 @@ import { euros } from "@/lib/viz/masse";
 import { NdLines, TrendLegend, type Affichage } from "../components";
 import { AlertList, ModelTable, NdNote, Pliant, Tuiles } from "./atomes";
 import type { CroiseeContext } from "./context";
+import CroiseeComplementPanel from "./CroiseeComplementPanel";
 
 // Chapitre 01 · Synthèse : six cartes, points à surveiller, masse chargée par mois (réel, projection, budget saisi, N-1) et son
 // tableau exact, composition de la masse chargée, cascade de l'écart de coût, tableau par service, chiffres clés en tableau. Le bloc
@@ -15,7 +16,7 @@ import type { CroiseeContext } from "./context";
 // le modèle vient de syntheseModel (mémoïsé par requête), le même que celui des exports.
 export default async function ChSynthese({ ctx }: { ctx: CroiseeContext }) {
   const model = await syntheseModel(ctx);
-  return <SyntheseView model={model} slug={ctx.slug} affichage={ctx.affichage} />;
+  return <><SyntheseView model={model} slug={ctx.slug} affichage={ctx.affichage} /><CroiseeComplementPanel ctx={ctx} /></>;
 }
 
 const blockOf = (model: SyntheseModel, id: SyntheseBlockId): SyntheseBlock | undefined => model.blocks.find((b) => b.id === id);
@@ -116,12 +117,6 @@ export function SyntheseView({ model, slug, affichage }: { model: SyntheseModel;
                       </a>
                     </>
                   )}
-                </p>
-              ))}
-              {model.prevu.map((p) => (
-                <p key={p.id} className="tile-foot cx-syn-prevu" data-testid={`cx-prevu-synthese-${p.id}`} title={p.reason}>
-                  <span className="tag">Prévu</span> {p.label}
-                  <GlossaryLink slug={slug} term={p.term} label={p.label} />
                 </p>
               ))}
             </aside>

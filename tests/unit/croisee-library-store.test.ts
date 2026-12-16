@@ -1,0 +1,25 @@
+import { randomUUID } from "node:crypto";
+import { and, eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { db, pool } from "@/db/client";
+import { organization, workspaceEvent } from "@/db/schema";
+import { withCompanyScope, withWorkspace } from "@/db/workspace-scope";
+import { createCompany, listCompanies } from "@/lib/companies";
+import { loadCompanyDocument, saveCompanyDocument } from "@/lib/reporting/company-document-store";
+import { emptyLibrary, emptyLibraryFavorites, LIBRARY_FAVORITES_KEY, LIBRARY_KEY, parseLibrary, parseLibraryFavorites } from "@/lib/croisee/library";
+import { favoritesDoc, libraryDoc } from "./croisee-library-fixtures";
+const W = `test-croisee-library-${randomUUID()}`;
+let A: string, B: string;
+const actor = null as unknown as string;
+const scoped = <T>(companyId: string, fn: () => Promise<T>) => withCompanyScope(W, companyId, fn);
+const load = () => loadCompanyDocument(W, LIBRARY_KEY, parseLibrary, emptyLibrary);
+const loadFavorites = () => loadCompanyDocument(W, LIBRARY_FAVORITES_KEY, parseLibraryFavorites, emptyLibraryFavorites);
+beforeAll(async () => { await db.insert(organization).values({ id: W, name: "Bibliothèque fictive", slug: W, createdAt: new Date() }); A = (await listCompanies(W))[0].id; B = (await createCompany(W, actor, { name: "Bibliothèque fictive B" })).id; });
+afterAll(async () => { await db.delete(organization).where(eq(organization.id, W)); await pool.end(); });
+describe("Persistance de la bibliothèque : sociétés, concurrence et journal minimal", () => {
+  it("part de deux bibliothèques et listes de favoris indépendantes", async () => { expect(await scoped(A, load)).toEqual(emptyLibrary()); expect(await scoped(B, load)).toEqual(emptyLibrary()); expect(await scoped(A, loadFavorites)).toEqual(emptyLibraryFavorites()); expect(await scoped(B, loadFavorites)).toEqual(emptyLibraryFavorites()); });
+  it("enregistre les références et les favoris de A sans modifier B", async () => { expect(await scoped(A, () => saveCompanyDocument(W, actor, LIBRARY_KEY, 0, libraryDoc(), parseLibrary, { operation: "library-reference-saved", itemCount: 3 }))).toBe(1); expect(await scoped(A, () => saveCompanyDocument(W, actor, LIBRARY_FAVORITES_KEY, 0, favoritesDoc(), parseLibraryFavorites, { operation: "library-favorite-toggled", itemCount: 1 }))).toBe(1); expect((await scoped(A, load)).references).toEqual(libraryDoc().references); expect((await scoped(A, loadFavorites)).entries).toEqual(favoritesDoc().entries); expect(await scoped(B, load)).toEqual(emptyLibrary()); expect(await scoped(B, loadFavorites)).toEqual(emptyLibraryFavorites()); });
+  it("refuse une écriture périmée sans perdre les références ni les autres listes", async () => { await expect(scoped(A, () => saveCompanyDocument(W, actor, LIBRARY_KEY, 0, emptyLibrary(), parseLibrary, { operation: "library-reference-saved", itemCount: 0 }))).rejects.toThrow(/changé/); await expect(scoped(A, () => saveCompanyDocument(W, actor, LIBRARY_FAVORITES_KEY, 0, emptyLibraryFavorites(), parseLibraryFavorites, { operation: "library-favorite-toggled", itemCount: 0 }))).rejects.toThrow(/changé/); expect((await scoped(A, load)).references).toHaveLength(3); expect((await scoped(A, loadFavorites)).entries).toHaveLength(2); });
+  it("ne permet qu’une création initiale concurrente dans B", async () => { const attempts = await Promise.allSettled([1, 2].map(n => scoped(B, () => saveCompanyDocument(W, actor, LIBRARY_KEY, 0, { ...libraryDoc(), convention: { ...emptyLibrary().convention, idcc: "9999", source: `Justificatif fictif ${n}`, readDate: "2026-12-01" } }, parseLibrary, { operation: "library-reference-saved", itemCount: 3 })))); expect(attempts.filter(x => x.status === "fulfilled")).toHaveLength(1); expect(attempts.filter(x => x.status === "rejected")).toHaveLength(1); expect((await scoped(B, load)).revision).toBe(1); expect((await scoped(A, load)).convention.idcc).toBeNull(); });
+  it("journalise uniquement clés, révision, opération et compteur, sans valeurs ni liens", async () => { const events = await scoped(A, () => withWorkspace(W, tx => tx.select({ detail: workspaceEvent.detail }).from(workspaceEvent).where(and(eq(workspaceEvent.workspaceId, W), eq(workspaceEvent.companyId, A))))); const ours = events.map(e => e.detail as Record<string, unknown>).filter(d => d.key === LIBRARY_KEY || d.key === LIBRARY_FAVORITES_KEY); expect(ours).toHaveLength(2); for (const detail of ours) expect(Object.keys(detail).sort()).toEqual(["itemCount", "key", "operation", "revision"]); expect(JSON.stringify(ours)).not.toMatch(/Texte de démonstration|fictif-acteur|legifrance|documentaire fictive/); });
+});

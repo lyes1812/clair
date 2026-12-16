@@ -107,7 +107,7 @@ export type EffectifsBlock = { id: EffectifsBlockId; title: string; term?: strin
 export type EffectifsModel = ChapterModel & { blocks: EffectifsBlock[] };
 
 export const NON_FILTRABLE = "non filtrable par service";
-export const MOTIF_PAYFIT = "PayFit n'expose pas le motif de fin";
+export const MOTIF_PAYFIT = "PayFit : motif non lu dans la lecture de référence ; utiliser Compléter les données RH";
 export const DSN_ECHEANCES = "la DSN ne déclare ni les entrées ni les fins à venir";
 export const REPARTITION_BORNE = "répartition non publiée : total du mois en borne basse";
 export const NON_VENTILE = "Non ventilé";

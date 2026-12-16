@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { createElement as h, type ReactElement } from "react";
+import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { db, pool } from "@/db/client";
@@ -30,11 +30,7 @@ vi.mock("next/cache", () => ({ revalidatePath: (...args: unknown[]) => revalidat
 import { saveCroiseeSettings } from "@/app/e/[slug]/parametres/actions";
 import { CroiseeForm, type CroiseeFormProps, type CroiseeOrigin } from "@/app/e/[slug]/parametres/CroiseeForm";
 import { chapterDef } from "@/app/e/[slug]/studio-rh/masse-salariale/croisee/chapitres";
-import ChJuridique, { JURIDIQUE_OUVERT, JURIDIQUE_RAISON } from "@/app/e/[slug]/studio-rh/masse-salariale/croisee/ChJuridique";
-import ChRestructuration, { RESTRUCTURATION_OUVERT, RESTRUCTURATION_RAISON } from "@/app/e/[slug]/studio-rh/masse-salariale/croisee/ChRestructuration";
-import type { CroiseeContext } from "@/app/e/[slug]/studio-rh/masse-salariale/croisee/context";
 import { CROISEE_KEYS, croiseeSettingReason, getCroiseeSettings, setCroiseeSettings, type CroiseeSettingKey } from "@/lib/croisee-settings";
-import type { ChapterId } from "@/lib/viz/croisee";
 
 const KEYS = Object.keys(CROISEE_KEYS) as CroiseeSettingKey[];
 const OK = "Paramètres de la Masse salariale croisée enregistrés.";
@@ -265,42 +261,11 @@ describe("Paramètres › Masse salariale croisée : formulaire", () => {
   });
 });
 
-// --- Chapitres « Prévu » 09 et 10 ---------------------------------------------------------------------------------------------
-// Contexte réduit : un chapitre « Prévu » ne lit aucune source (aucun lecteur fourni : un appel échouerait).
-const ctxOf = (id: ChapterId) => ({ slug: "demo", chapter: chapterDef(id) }) as unknown as CroiseeContext;
-const render = (el: ReactElement) => renderToStaticMarkup(el).replace(/&#x27;/g, "'").replace(/&amp;/g, "&");
-const visibleText = (html: string) => html.replace(/<[^>]*>/g, " ");
-
-describe("chapitres « Prévu » de la Masse salariale croisée", () => {
-  it("09 · Restructuration : mention Prévu, raison courte, écrans existants d'Hypothèses budgétaires, reste à décider ; aucun chiffre", () => {
-    const html = render(ChRestructuration({ ctx: ctxOf("restructuration") }) as ReactElement);
-    expect(html).toContain('data-testid="cx-prevu-restructuration"');
-    expect(html).toContain(`<span class="tag">Prévu</span> ${RESTRUCTURATION_RAISON}`);
-    expect(RESTRUCTURATION_RAISON).toBe("Hypothèses de projet à saisir ; délai de retour et point mort non calculés dans cette version.");
-    for (const href of ["/e/demo/studio-rh/hypotheses", "/e/demo/studio-rh/hypotheses?vue=postes", "/e/demo/studio-rh/hypotheses?vue=resultat&sous=atterrissage"]) expect(html, href).toContain(`href="${href}"`);
-    expect(html).toContain("Hypothèses budgétaires › Résultat › Atterrissage");
-    expect(html).toContain('id="cx-restructuration-prevu"');
-    expect(html).toContain('id="cx-restructuration-ouvert"');
-    expect(html).toContain('data-testid="cx-prevu-restructuration-ouvert"');
-    expect(html).toContain(">Reste à décider</h3>");
-    for (const t of RESTRUCTURATION_OUVERT) expect(html, t).toContain(`<li>${t}</li>`);
-    expect(visibleText(html)).not.toMatch(/\d/);
-  });
-
-  it("10 · Bibliothèque juridique : aucune convention collective codée, bibliothèque d'espace à définir ; aucun chiffre", () => {
-    const html = render(ChJuridique({ ctx: ctxOf("juridique") }) as ReactElement);
-    expect(html).toContain('data-testid="cx-prevu-juridique"');
-    expect(html).toContain(`<span class="tag">Prévu</span> ${JURIDIQUE_RAISON}`);
-    expect(JURIDIQUE_RAISON).toBe("Aucune convention collective ni aucun texte juridique n'est codé dans Clair ; la bibliothèque de l'espace reste à définir.");
-    for (const href of ["/e/demo/parametres", "/e/demo/glossaire"]) expect(html, href).toContain(`href="${href}"`);
-    expect(html).toContain('data-testid="cx-prevu-juridique-ouvert"');
-    for (const t of JURIDIQUE_OUVERT) expect(html, t).toContain(`<li>${t}</li>`);
-    expect(visibleText(html)).not.toMatch(/\d/);
-  });
-
-  it("textes d'interface : français sobre, sans tutoiement", () => {
-    const all = [RESTRUCTURATION_RAISON, JURIDIQUE_RAISON, ...RESTRUCTURATION_OUVERT, ...JURIDIQUE_OUVERT].join(" ");
-    expect(all).not.toMatch(/(?<!\p{L})(tu|ton|ta|tes|toi)(?!\p{L})/iu);
-    expect(all).not.toMatch(/outil observé|cahier|webinaire|capture/i);
+// Les deux nouveaux chapitres sont actifs sans filtre de paie global : leurs propres sélections sont conservées dans l’adresse.
+describe("chapitres Projets et Bibliothèque", () => {
+  it("sont actifs et n’appliquent aucune période de paie aux références juridiques ou à la comparaison", () => {
+    for (const id of ["restructuration", "juridique"] as const) {
+      expect(chapterDef(id)).toMatchObject({ statut: "vivant", filtres: false, graphiques: false });
+    }
   });
 });

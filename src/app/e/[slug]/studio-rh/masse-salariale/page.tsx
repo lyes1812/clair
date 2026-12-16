@@ -1,13 +1,15 @@
-import { MoneyText, MoneyUnitLabel } from "@/components/Money";
+import { Money, MoneyText, MoneyUnitLabel } from "@/components/Money";
+import { roundDiv } from '@/lib/budget/engine';
 import "@/styles/masse-salariale.css";
+import "@/styles/ms-synthese.css";
 import { BarChart, DonutChart, LineChart } from "@/components/charts";
-import { ExportMenu } from "@/components/ExportMenu";
+import { MsPageActions } from "@/components/MsPageActions";
 import { FamilyTabs } from "@/components/FamilyTabs";
 import { GlossaryLink } from "@/components/GlossaryLink";
 import { ViewSwitch } from "@/components/ViewSwitch";
 import { isMonth } from "@/lib/connectors/months";
 import { dateTimeFmt } from "@/lib/connectors/labels";
-import { formatMonth } from "@/lib/dates";
+import { formatDate, formatMonth } from "@/lib/dates";
 import { MASSE_TERMS } from "@/lib/glossary/masse";
 import { dsnBrutWindow } from "@/lib/payroll/dsn";
 import { monthPayroll, type CostPerEtp, type EtpMonth, type Evolution, type MonthPayroll, type PayrollWindow } from "@/lib/payroll/engine";
@@ -15,16 +17,26 @@ import { gridRubrics } from "@/lib/payroll/grid";
 import { loadPayrollContext } from "@/lib/payroll/context";
 import { fmtEtp4, fmtPercent } from "@/lib/rh/kpi/format";
 import { STUDIO_RH_ITEMS } from "@/lib/nav";
-import { brutCotisationsSeries, capital, costSeries, euros, eurosSigned, evoDelta, evoPctDelta, hasNd, masseSeries, monthShortYear, monthsAxis, ndGroups, ndLines, numTrend, reasonLines, serviceMonthSeries, servicesParts, sourceReason, trendOf } from "@/lib/viz/masse";
+import { brutCotisationsSeries, capital, costSeries, euros, eurosSigned, evoDelta, evoPctDelta, hasNd, masseSeries, monthShortYear, monthsAxis, ndGroups, ndLines, numTrend, reasonLines, serviceColor, serviceMonthSeries, servicesParts, sourceReason, trendOf } from "@/lib/viz/masse";
 import { ChartGuard, Composition, eurosOf, GraphFoot, monthShort, MsHead, MsRead, NdKey, NdLines, NdState, PanelHead, PeriodBar, ScrollTable, Tile, TrendChart, TrendLegend, type Affichage } from "./components";
 import { DsnView } from "./DsnView";
 import { FixeVariableView, PaieComptaView } from "./Lot2Views";
 import { NV, periodLabel, serviceLabel, syntheseOf, VUES } from "./synthese-data";
-import { MS_PREVU } from "./tabs";
+import { MS_PREVU, MS_TAB_GROUPS } from "./tabs";
 import { ActualNonRecurring } from "./ActualNonRecurring";
 import { actualEventVersion, listActualEvents } from "@/lib/payroll/non-recurring-store";
 import { saveActualEventAction } from "./actual-actions";
 import { personLabel } from "@/lib/rh/view";
+import { buildActualNonRecurring } from "@/lib/payroll/non-recurring";
+import { SyntheseDisclosure } from "./SyntheseDisclosure";
+import { ActualNonRecurringSummary } from "@/components/ActualNonRecurringSummary";
+import { buildRcPayslipPeriod } from "@/lib/payroll/rc-payslips";
+import { resolveLiveNonRecurring } from "@/lib/payroll/live-non-recurring";
+import { rcCostsCoveredByPayroll } from "@/lib/payroll/rc-cost-coverage";
+import { getRcPayslipScan } from "@/lib/payroll/rc-payslips-store";
+import { RcPayslipDetails } from "./RcPayslipDetails";
+import { getScenario, listBudgets, listScenarios } from '@/lib/budget/store';
+import { latestFrozenScenario, syntheseBudget } from '@/lib/payroll/synthese-budget';
 
 export const dynamic = "force-dynamic";
 
@@ -38,7 +50,7 @@ const evoText = (e: Evolution) => (e.kind === "nd" ? "n.d." : e.ratio === null ?
 const evoEuros = (e: Evolution) => (e.kind === "nd" ? "" : eurosSigned(e.deltaCents));
 // Écart de montant d'une tuile : la couleur de tendance (coût en hausse : rouge, en baisse : vert) et le signe écrit.
 const delta = (cents: number, text: string) => <span className={`ms-delta ${trendOf(cents)}`.trim()}>{text}</span>;
-const costText = (c: CostPerEtp) => (c.kind === "nd" ? "n.d." : eurosOf(c.costCents));
+const costText = (c: CostPerEtp) => (c.kind === "nd" ? "n.d." : <Money cents={roundDiv(BigInt(c.costCents.num), BigInt(c.costCents.den))} keurDecimals={1} />);
 const cell = (r: MonthPayroll, pick: (x: Extract<MonthPayroll, { kind: "value" }>) => number) => (r.kind === "nd" ? "n.d." : euros(pick(r)));
 
 export default async function MasseSalarialePage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Search> }) {
@@ -97,6 +109,8 @@ export default async function MasseSalarialePage({ params, searchParams }: { par
   const { fullInput, notices, vue, aff, knownServices, serviceValue, input, years, year, lastOfYear, from, to, months, prevMonths, cur, prev, evo, etpCur, etpPrev, cost, costPrev, serviceRows, totalCur, totalPrev, totalEvo, serviceNd, showDsn } = synthese;
   const editable = ctx.kpi.collab.workspace.role !== "reader";
   const actualEvents = vue !== "paie-compta" ? await listActualEvents(ctx.kpi.collab.workspace.id) : [];
+  const rcScan = ctx.source === "payfit" && vue !== "paie-compta" ? await getRcPayslipScan(ctx.kpi.collab.workspace.id) : null;
+  const rcPeriod = buildRcPayslipPeriod(rcScan, months, ctx.read?.syncId ?? null, actualEvents, serviceValue !== undefined);
   const actualVersions = Object.fromEntries(actualEvents.map((event) => [event.id, actualEventVersion(event)]));
   const people = new Map(ctx.kpi.collab.data?.persons.map((person) => [person.personKey, person]));
   const actualContracts = editable ? (ctx.kpi.collab.data?.contracts ?? []).map((contract) => ({ key: contract.contractKey, label: `${personLabel(contract.personKey ? people.get(contract.personKey) : null) ?? "Contrat sans nom"} · ${contract.startDate ?? "début n.d."}` })) : [];
@@ -113,13 +127,18 @@ export default async function MasseSalarialePage({ params, searchParams }: { par
   for (const r of cur.months) if (r.kind === "value") for (const a of r.unclassified) unclassified.set(a.accountId, { name: a.accountName, cents: (unclassified.get(a.accountId)?.cents ?? 0) + a.balanceCents });
   const svcParam = serviceValue === undefined ? "" : `&service=${encodeURIComponent(serviceValue ?? NV)}`;
   const vueParam = vue === "synthese" ? "" : `&vue=${vue}`;
+  const rawRepartition = one(sp.repartition);
+  const repartition = rawRepartition === "mensuelle" ? "mensuelle" : "cumule";
+  if (rawRepartition && !["cumule", "mensuelle"].includes(rawRepartition)) ignore("repartition", rawRepartition, "valeurs : cumule, mensuelle");
+  const repartitionQ = (value: string) => value === "mensuelle" ? "&repartition=mensuelle" : "";
   const affQ = (a: Affichage) => (a === "tout" ? "" : `&affichage=${a}`);
   // Adresse de l'écran : année, mois, service, onglet et affichage courants, sauf ce que l'appel remplace.
-  const href = (o: { y?: number; de?: string; a?: string; svc?: string; v?: string; aff?: Affichage; extra?: string } = {}) =>
-    `${base}?annee=${o.y ?? year}&de=${o.de ?? from}&a=${o.a ?? to}${o.svc ?? svcParam}${o.v ?? vueParam}${affQ(o.aff ?? aff)}${o.extra ?? ""}`;
+  const href = (o: { y?: number; de?: string; a?: string; svc?: string; v?: string; aff?: Affichage; repartition?: "cumule" | "mensuelle"; extra?: string } = {}) =>
+    `${base}?annee=${o.y ?? year}&de=${o.de ?? from}&a=${o.a ?? to}${o.svc ?? svcParam}${o.v ?? vueParam}${affQ(o.aff ?? aff)}${repartitionQ(o.repartition ?? repartition)}${o.extra ?? ""}`;
   const resetQuery = new URLSearchParams();
   if (vue !== "synthese") resetQuery.set("vue", vue);
   if (aff !== "tout") resetQuery.set("affichage", aff);
+  if (repartition === "mensuelle") resetQuery.set("repartition", repartition);
   const resetHref = `${base}${resetQuery.toString() ? `?${resetQuery.toString()}` : ""}`;
   const presets = [
     { label: "Janv.–mars", de: "01", a: "03" },
@@ -167,61 +186,72 @@ export default async function MasseSalarialePage({ params, searchParams }: { par
   const svcMonthNd = serviceRows.some((r) => r.cur.months.some((m) => m.kind === "nd"));
   const svcMonthSeries = serviceMonthSeries(serviceRows.map((r) => ({ value: r.value, months: r.cur.months })));
   const brutCotisSeries = brutCotisationsSeries(cur.months);
-  const sparkMasse = masseSeries(cur.months, prev.months, { cur: "N", prev: "N-1" })[0].values;
   const costEtpSeries = costSeries(cur.months, etpCur, prev.months, etpPrev, { cur: `Coût par ETP ${year}`, prev: `Coût par ETP ${year - 1} (N-1)` });
   // Clé de lecture des n.d. : écrite une fois sous les graphiques, seulement si l'un d'eux en contient un.
   const anyNd = [masseSeries(cur.months, prev.months, { cur: "N", prev: "N-1" }), brutCotisSeries, costEtpSeries, ...(ctx.service.axis && serviceRows.length > 0 && serviceRows.length <= 8 ? [svcMonthSeries] : [])].some(hasNd);
+  // Repères de présentation : mêmes rubriques que « Fixe & variable » et même modèle d'identification que le détail ci-dessous.
+  // Références validées : dernier budget de l'année et dernier scénario figé, sans modification de leurs calculs.
+  let budgetModel: ReturnType<typeof syntheseBudget> | null = null;
+  if (vue === 'synthese') {
+    const [budgets, scenarios] = await Promise.allSettled([listBudgets(ctx.kpi.collab.workspace.id), listScenarios(ctx.kpi.collab.workspace.id)]);
+    const selected = scenarios.status === 'fulfilled' ? latestFrozenScenario(scenarios.value) : null;
+    let frozen = null as Awaited<ReturnType<typeof getScenario>>;
+    let landingReason = scenarios.status === 'rejected' ? 'La liste des scénarios figés est indisponible.' : undefined;
+    if (selected) {
+      try { frozen = await getScenario(ctx.kpi.collab.workspace.id, selected.scenario.id); }
+      catch { landingReason = 'Le dernier scénario figé ne peut pas être lu ; vérifier sa base dans Hypothèses budgétaires.'; }
+      if (!frozen && !landingReason) landingReason = 'Le dernier scénario figé est devenu indisponible.';
+    }
+    budgetModel = syntheseBudget({ year: String(year), months, journal: input, serviceFiltered: serviceValue !== undefined,
+      budgets: budgets.status === 'fulfilled' ? budgets.value : [], frozen, currentSyncId: ctx.read?.syncId ?? null,
+      budgetReason: budgets.status === 'rejected' ? 'La liste des budgets est indisponible.' : undefined, landingReason });
+    if (budgetModel.gap.kind === 'nd') tileNd.push(`Écart au budget : ${budgetModel.gap.reason}`);
+    if (budgetModel.landing.kind === 'nd') tileNd.push(`Atterrissage ${year} : ${budgetModel.landing.reason}`);
+  }
+  // Le détail croisé lit la même fenêtre de mois ; le Suivi est un cumul annuel à clôture.
+  const budgetHref = `${base}/croisee?chapitre=budget&annee=${year}&de=${from}&a=${to}${svcParam}${budgetModel?.budget ? `&budget=${encodeURIComponent(budgetModel.budget.id)}` : ''}&affichage=tableau#cx-budget-ecart`;
+  const landingHref = `/e/${slug}/studio-rh/hypotheses?vue=resultat&sous=atterrissage&annee=${year}${budgetModel?.scenario ? `&scenario=${encodeURIComponent(budgetModel.scenario.id)}` : ''}`;
+  const variableShare = cur.kind === "value" && cur.brut > 0 ? fmtPercent({ num: cur.byRubric.primes + cur.byRubric.indemnites, den: cur.brut }) : null;
+  const nonRecurring = vue === "synthese" ? resolveLiveNonRecurring({
+    declared: buildActualNonRecurring(input, actualEvents, months, ctx.read?.syncId ?? null), rcPeriod,
+    months, syncId: ctx.read?.syncId ?? null, serviceFiltered: serviceValue !== undefined,
+    sourceIncluded: rcCostsCoveredByPayroll(input, rcPeriod),
+  }) : null;
+  const nonRecurringAmount = nonRecurring?.count ? nonRecurring.nonRecurring : null;
+  const exportHref = `${base}/export?annee=${year}&de=${from}&a=${to}${svcParam}&format=xlsx`;
+  const sourceDetails = (
+    <MsRead source={sourceLine}>
+      {gridLine}
+      {cur.kind === "value" && (
+        <div className="ms-read-block" data-testid="ms-hors-masse">
+          <p className="ms-read-line">Postes comptés à part ou hors masse chargée, sur la période<GlossaryLink slug={slug} term={MASSE_TERMS.horsMasse} /></p>
+          <ul className="ms-facts-list">
+            <li>Taxes et contributions sur les salaires (dans les cotisations) : <b>{euros(cur.byRubric.taxes)}</b></li>
+            <li>Gratifications de stage (dans le brut) : <b>{euros(cur.byRubric.stages)}</b></li>
+            <li>Provisions de congés payés (hors masse chargée) : <b>{euros(cur.byRubric["provisions-cp"])}</b></li>
+            <li>Autres charges de personnel (hors masse chargée) : <b>{euros(cur.byRubric["autres-charges"])}</b></li>
+          </ul>
+        </div>
+      )}
+    </MsRead>
+  );
+  const nonRecurringDetails = <><ActualNonRecurring slug={slug} input={input} events={actualEvents} months={months} syncId={ctx.read?.syncId ?? null} rcPeriod={rcPeriod} contracts={actualContracts} editable={editable} save={editable && ctx.read ? saveActualEventAction.bind(null, slug, ctx.read.syncId, actualVersions) : undefined} /><RcPayslipDetails slug={slug} period={rcPeriod} scan={rcScan} editable={editable} contracts={actualContracts} /></>;
+  const periodControls = <PeriodBar
+    years={years}
+    year={year}
+    from={from}
+    to={to}
+    hidden={{ ...(vue !== "synthese" ? { vue } : {}), ...(aff !== "tout" ? { affichage: aff } : {}), ...(repartition === "mensuelle" ? { repartition } : {}) }}
+    presets={presets}
+    resetHref={resetHref}
+    service={ctx.service.axis ? { value: serviceValue === undefined ? "" : (serviceValue ?? NV), options: knownServices.map((v) => ({ value: v ?? NV, label: serviceLabel(v) })) } : undefined}
+  />;
 
-  return (
-    <MoneyText><>
-      {head()}
-      <FamilyTabs
-        label="Vues"
-        testid="ms-tabs"
-        current={vue}
-        tabs={[
-          ...(Object.keys(VUES) as (keyof typeof VUES)[]).map((v) => ({ key: v, label: VUES[v], href: href({ v: v === "synthese" ? "" : `&vue=${v}` }) })),
-          ...MS_PREVU.map((t) => ({ key: t.key, label: t.label, href: `${base}${t.path}`, soon: t.soon })),
-          { key: "ecart", label: "Écart budgétaire", href: `${base}/ecart` },
-          { key: "analyse", label: "Analyse des écarts", href: `${base}/analyse` },
-        ]}
-      />
-
-      <div className="ms-controls">
-        <MsRead source={sourceLine}>
-          {gridLine}
-          {cur.kind === "value" && (
-            <div className="ms-read-block" data-testid="ms-hors-masse">
-              <p className="ms-read-line">
-                Postes comptés à part ou hors masse chargée, sur la période
-                <GlossaryLink slug={slug} term={MASSE_TERMS.horsMasse} />
-              </p>
-              <ul className="ms-facts-list">
-                <li>Taxes et contributions sur les salaires (dans les cotisations) : <b>{euros(cur.byRubric.taxes)}</b></li>
-                <li>Gratifications de stage (dans le brut) : <b>{euros(cur.byRubric.stages)}</b></li>
-                <li>Provisions de congés payés (hors masse chargée) : <b>{euros(cur.byRubric["provisions-cp"])}</b></li>
-                <li>Autres charges de personnel (hors masse chargée) : <b>{euros(cur.byRubric["autres-charges"])}</b></li>
-              </ul>
-            </div>
-          )}
-        </MsRead>
-        <PeriodBar
-          years={years}
-          year={year}
-          from={from}
-          to={to}
-          hidden={{ ...(vue !== "synthese" ? { vue } : {}), ...(aff !== "tout" ? { affichage: aff } : {}) }}
-          presets={presets}
-          resetHref={resetHref}
-          service={ctx.service.axis ? { value: serviceValue === undefined ? "" : (serviceValue ?? NV), options: knownServices.map((v) => ({ value: v ?? NV, label: serviceLabel(v) })) } : undefined}
-        />
-        {notices.map((n) => (
-          <p key={n} className="notice" data-testid="ms-param-notice">{n}</p>
-        ))}
+  const readingToolbar = (
         <div className="ms-toolbar">
           <p className="desc ms-period" data-testid="ms-period">
             <strong>{label(months)}</strong> · N-1 : {label(prevMonths)} · {scope} · <MoneyUnitLabel />
-            {cur.kind === "value" && cur.openMonths.length > 0 && <> · mois provisoires (paie non clôturée) : {cur.openMonths.map(monthShortYear).join(", ")}</>}
+            {vue !== "synthese" && cur.kind === "value" && cur.openMonths.length > 0 && <> · mois provisoires (paie non clôturée) : {cur.openMonths.map(monthShortYear).join(", ")}</>}
           </p>
           <TrendLegend slug={slug} />
           <div className="panel-tools">
@@ -235,33 +265,63 @@ export default async function MasseSalarialePage({ params, searchParams }: { par
                 { key: "tableau", label: "Tableau", href: tableHref },
               ]}
             />
-            {vue === "synthese" && (
-              <ExportMenu testid="ms-export" options={[{ label: "Excel (.xlsx)", href: `${base}/export?annee=${year}&de=${from}&a=${to}${svcParam}&format=xlsx`, testid: "ms-export-xlsx" }]} />
-            )}
           </div>
         </div>
+  );
+  const servicesMax = Math.max(0, ...serviceRows.map((row) => row.cur.kind === "value" ? row.cur.masse : 0));
+
+  return (
+    <MoneyText><div className={`ms-synthese-page${vue === "synthese" ? " ms-synthese" : ""}`}>
+      <div className="ms-synthese-heading">
+        {vue === "synthese" ? <MsHead title={ITEM.label} summary="Synthèse" /> : head()}
+        <MsPageActions slug={slug} exportHref={vue === "synthese" ? exportHref : undefined} />
+      </div>
+      <FamilyTabs
+        groups={MS_TAB_GROUPS}
+        label="Vues"
+        testid="ms-tabs"
+        current={vue}
+        tabs={[
+          ...(Object.keys(VUES) as (keyof typeof VUES)[]).map((v) => ({ key: v, label: VUES[v], href: href({ v: v === "synthese" ? "" : `&vue=${v}` }) })),
+          ...MS_PREVU.map((t) => ({ key: t.key, label: t.label, href: `${base}${t.path}`, soon: t.soon })),
+          { key: "ecart", label: "Écart budgétaire", href: `${base}/ecart` },
+          { key: "analyse", label: "Analyse des écarts", href: `${base}/analyse` },
+        ]}
+      />
+
+      <div className="ms-controls">
+        {vue !== "synthese" && sourceDetails}
+        {vue === "synthese" ? <details className="ms-synthese-filters" data-testid="ms-filter-disclosure" data-ms-screen-only>
+          <summary><strong>Période et périmètre</strong><span>{label(months)} · {scope}{cur.kind === "value" && cur.openMonths.length > 0 && <> · mois provisoires (paie non clôturée) : {cur.openMonths.map(monthShortYear).join(", ")}</>}</span></summary>
+          {periodControls}
+        </details> : periodControls}
+        {notices.map((n) => (
+          <p key={n} className="notice" data-testid="ms-param-notice">{n}</p>
+        ))}
+        {vue !== "synthese" && readingToolbar}
       </div>
 
-      {vue !== "paie-compta" && <ActualNonRecurring slug={slug} input={input} events={actualEvents} months={months} syncId={ctx.read?.syncId ?? null} contracts={actualContracts} editable={editable} save={editable && ctx.read ? saveActualEventAction.bind(null, slug, ctx.read.syncId, actualVersions) : undefined} />}
+      {vue === "fixe-variable" && nonRecurringDetails}
 
       {vue === "fixe-variable" && <FixeVariableView slug={slug} input={input} months={months} prevMonths={prevMonths} aff={aff} tableHref={tableHref} />}
       {vue === "paie-compta" && <PaieComptaView slug={slug} input={input} fullInput={fullInput} months={months} serviceFiltered={serviceValue !== undefined} compta={await ctx.compta()} aff={aff} tableHref={tableHref} unfilterHref={href({ svc: "" })} />}
       {vue === "synthese" && (
         <>
-          <section className="panel">
-            <PanelHead title="Vue d'ensemble" />
-            <dl className="facts ms-tiles five">
+          <div className={`ms-synthese-focus${showGraph ? "" : " without-chart"}`} data-testid="ms-synthese-focus">
+            <div className="ms-synthese-kpis">
+              <dl className="facts ms-tiles ms-synthese-primary-kpi" aria-label="Masse salariale chargée">
               <Tile
                 testid="ms-tile-masse"
-                sparkline={sparkMasse}
                 main
                 label="Masse salariale chargée"
                 value={money(cur, (w) => w.masse)}
                 nd={cur.kind === "nd"}
-                compare={<span className="tile-foot" data-testid="ms-tile-masse-n1">N-1 : {money(prev, (w) => w.masse)}</span>}
+                lead={label(months)}
                 def={MASSE_TERMS.masse}
                 slug={slug}
               />
+              </dl>
+              <dl className="facts ms-tiles ms-synthese-secondary-kpis" aria-label={`Indicateurs de la période : ${label(months)}`} data-testid="ms-synthese-secondary-kpis">
               <Tile
                 testid="ms-tile-evolution"
                 label="Évolution vs N-1"
@@ -275,54 +335,108 @@ export default async function MasseSalarialePage({ params, searchParams }: { par
               />
               <Tile
                 testid="ms-tile-cost-etp"
-                sparkline={costEtpSeries[0].values}
                 label="Coût par ETP-mois"
                 value={costText(cost)}
                 nd={cost.kind === "nd"}
                 lead={etpSum(cost) || undefined}
-                compare={<span className="tile-foot">N-1 : {costText(costPrev)}</span>}
                 def={MASSE_TERMS.coutEtp}
                 slug={slug}
               />
               <Tile
                 testid="ms-tile-brut"
-                sparkline={brutCotisSeries.find((s) => s.key === "brut")?.values}
                 label="Brut"
                 value={money(cur, (w) => w.brut)}
                 nd={cur.kind === "nd"}
                 lead={`dont primes : ${money(cur, (w) => w.byRubric.primes)}`}
-                compare={<span className="tile-foot">N-1 : {money(prev, (w) => w.brut)}</span>}
                 def={MASSE_TERMS.brut}
                 slug={slug}
               />
               <Tile
                 testid="ms-tile-cotisations"
-                sparkline={brutCotisSeries.find((s) => s.key === "cotisations")?.values}
                 label="Cotisations patronales"
                 value={money(cur, (w) => w.cotisations)}
                 nd={cur.kind === "nd"}
                 lead={`taux : ${rate(cur)} du brut`}
-                compare={<span className="tile-foot">N-1 : {money(prev, (w) => w.cotisations)}{prev.kind === "value" ? ` (${rate(prev)})` : ""}</span>}
                 def={MASSE_TERMS.cotisations}
                 slug={slug}
               />
-            </dl>
-            <NdLines lines={tileNd} testid="ms-tiles-nd" />
+              <Tile testid="ms-tile-variable" label="Part variable" value={variableShare ?? "n.d."} nd={variableShare === null} lead={cur.kind === "nd" ? "Brut indisponible" : cur.brut <= 0 ? "Brut nul ou négatif" : "Primes et indemnités / brut"} def={MASSE_TERMS.fixeVariable} slug={slug} />
+              <Tile testid="ms-tile-non-recurring" label="Éléments non récurrents" value={<a className="ms-synthese-value-link" href={href({ extra: "#actual-non-recurring" })}>{nonRecurringAmount === null ? "n.d." : euros(nonRecurringAmount)}</a>} nd={nonRecurringAmount === null} lead={nonRecurring?.count ? "Coûts chargés identifiés · détail" : "Aucun élément identifié"} compare={nonRecurringAmount === null && rcPeriod.amountCents !== null ? <>Indemnités RC : <Money cents={rcPeriod.amountCents} /> · hors charges</> : undefined} def={MASSE_TERMS.nonRecurring} slug={slug} />
+              <Tile testid="ms-tile-budget" label="Écart au budget" value={<a className="ms-synthese-value-link" href={budgetHref}>{budgetModel?.gap.kind === 'value' ? eurosSigned(budgetModel.gap.delta) : 'n.d.'}</a>} nd={budgetModel?.gap.kind !== 'value'} trend={budgetModel?.gap.kind === 'value' ? trendOf(budgetModel.gap.delta) : undefined} lead={budgetModel?.budget ? `${label(months)} · dernier budget` : 'Budget indisponible'} def="croisee-ecart-budget" slug={slug} />
+              <Tile testid="ms-tile-landing" label={`Atterrissage ${year}`} value={<a className="ms-synthese-value-link" href={landingHref}>{budgetModel?.landing.kind === 'value' ? euros(budgetModel.landing.total) : 'n.d.'}</a>} nd={budgetModel?.landing.kind !== 'value'} lead={budgetModel?.scenario ? `Année ${year} · scénario figé` : 'Scénario figé indisponible'} def="atterrissage" slug={slug} />
+              </dl>
+            </div>
+            {showGraph && <section className="panel ms-synthese-trend" aria-label="Évolution mensuelle" data-testid="ms-synthese-trend">
+              <PanelHead title="Évolution mensuelle" desc={`${label(months)} · comparaison aux mêmes mois de ${year - 1}`} slug={slug} term={MASSE_TERMS.evolution} tools={<a className="btn small" href={tableHref}>Tableau</a>} />
+              <TrendChart rows={cur.months} previous={prev.months} lines={ndList} />
+            </section>}
+          </div>
+          <div className="ms-toolbar" data-testid="ms-synthese-budget-references">
+            <p className="tile-foot">{budgetModel?.budget ? <>Budget « {budgetModel.budget.name} » · {label(months)} · global</> : <>Budget {year} non disponible</>}</p>
+            <p className="tile-foot">{budgetModel?.scenario ? <>Scénario figé « {budgetModel.scenario.name} » · année {year}{budgetModel.scenario.frozenAt ? ` · figé le ${dateTimeFmt.format(budgetModel.scenario.frozenAt)}` : ''} · base de {budgetModel.baseRefMonth ? formatMonth(budgetModel.baseRefMonth).toLowerCase() : 'n.d.'}{budgetModel.baseReadAt ? `, lecture du ${formatDate(budgetModel.baseReadAt.slice(0, 10))}` : ''}{budgetModel.baseDiffersFromCurrent ? ' · réel de la base figée' : ''}</> : 'Scénario figé indisponible'}</p>
+          </div>
+          <ActualNonRecurringSummary rows={nonRecurring?.rows ?? []} live={nonRecurring ?? undefined} href={href({ extra: "#actual-non-recurring" })} testid="ms-non-recurring-summary" rc={rcPeriod} />
+          <div className="ms-synthese-aggregate-toolbar" data-ms-screen-only>
+            <ViewSwitch testid="ms-summary-periodicity" caption="Vue des répartitions" label="Vue de Brut et cotisations et de Répartition par service" current={repartition} options={[
+              { key: "cumule", label: "Cumulé", href: href({ repartition: "cumule" }) },
+              { key: "mensuelle", label: "Mensualisé", href: href({ repartition: "mensuelle" }) },
+            ]} />
+          </div>
+          <div className={`ms-synthese-aggregates${repartition === "mensuelle" ? " is-monthly" : ""}`}>
+            <section className="panel ms-synthese-aggregate" data-testid="ms-synthese-summary-brut">
+              <PanelHead title="Brut et cotisations" desc={`${label(months)} · ${repartition === "mensuelle" ? "par mois" : "cumul sur la période"}`} slug={slug} term={MASSE_TERMS.masse} />
+              {repartition === "mensuelle" ? aff === "tableau" ? <a className="ms-summary-table-link" href={`${tableHref}#ms-tables`}>Tableau mensuel — brut et cotisations</a> : <ChartGuard testid="ms-summary-brut-monthly" title="Brut et cotisations par mois" series={brutCotisSeries} lines={ndList}>
+                <BarChart testid="ms-summary-brut-monthly-chart" label="Brut et cotisations patronales par mois" title="Brut et cotisations par mois" categories={axisN.categories} categoryTitles={axisN.titles} series={brutCotisSeries} unit="eur" height={280} mode="stacked" toggle />
+              </ChartGuard> : cur.kind === "value" ? <Composition brut={cur.brut} cotisations={cur.cotisations} variant="bars" /> : <NdState testid="ms-summary-brut-nd" reason={cur.nd.reason} />}
+            </section>
+            <section className="panel ms-synthese-aggregate" data-testid="ms-synthese-summary-services">
+              <PanelHead title="Répartition par service" slug={slug} term={MASSE_TERMS.service} />
+              {ctx.service.axis && serviceRows.length > 0 ? <>
+                {serviceValue !== undefined && <p className="tile-foot">Le filtre Service ne s'applique pas ici : tous les services sont montrés.</p>}
+                {repartition === "mensuelle" ? aff === "tableau" ? <a className="ms-summary-table-link" href={`${tableHref}#ms-tables`}>Tableau mensuel par service</a> : serviceRows.length <= 8 ? <>
+                  <ChartGuard testid="ms-summary-services-monthly" title="Masse chargée par service et par mois" series={svcMonthSeries} lines={svcNdList}>
+                    <BarChart testid="ms-summary-services-monthly-chart" label="Masse salariale chargée par service et par mois" title="Masse chargée par service et par mois" categories={axisN.categories} categoryTitles={axisN.titles} series={svcMonthSeries} unit="eur" height={280} mode="stacked" toggle />
+                  </ChartGuard>
+                  {svcMonthNd && <p className="tile-foot">Certains mois ne couvrent pas tous les services : voir les raisons et le tableau exact.</p>}
+                  <a className="ms-summary-table-link" href={`${tableHref}#ms-tables`}>Tableau exact par service et par mois</a>
+                </> : <p className="tile-foot">Plus de huit services : la vue mensualisée reste disponible dans le <a href={`${tableHref}#ms-tables`}>tableau exact par service et par mois</a>.</p> : <dl className="ms-summary-bars" aria-label="Masse salariale chargée par service">
+                  {serviceRows.map((row, index) => <div className="ms-summary-bar" key={row.value ?? NV}>
+                    <dt><a href={href({ svc: `&service=${encodeURIComponent(row.value ?? NV)}` })}>{serviceLabel(row.value)}</a></dt>
+                    <dd className={row.cur.kind === "nd" ? "nd" : undefined}>{money(row.cur, (window) => window.masse)}</dd>
+                    {row.cur.kind === "value" && <dd className="ms-summary-track" aria-hidden="true"><i style={{ width: `${servicesMax > 0 ? Math.max(0, row.cur.masse) / servicesMax * 100 : 0}%`, background: serviceColor(index) }} /></dd>}
+                    {row.cur.kind === "nd" && <dd className="tile-foot ms-summary-reason">{row.cur.nd.reason}</dd>}
+                  </div>)}
+                </dl>}
+              </> : <NdState testid="ms-summary-services-nd" reason={ctx.service.axis ? "Aucune ligne de charges de personnel dans le journal sur la période." : `${capital(serviceNd)}.`} action={ctx.service.axis ? undefined : { href: `/e/${slug}/parametres#masse-salariale`, label: "Choisir l'axe du service dans Paramètres" }} />}
+            </section>
+          </div>
+          <SyntheseDisclosure summary="Comparaison N-1 et affichage" className="ms-synthese-comparisons" testid="ms-synthese-comparisons">
+            {readingToolbar}
+            <div className="ms-read-body">
+              <p className="tile-foot" data-testid="ms-tile-masse-n1">Masse salariale chargée · N-1 : {money(prev, (w) => w.masse)}</p>
+              <p className="tile-foot">Brut · N-1 : {money(prev, (w) => w.brut)} · Cotisations patronales · N-1 : {money(prev, (w) => w.cotisations)}{prev.kind === "value" ? ` (${rate(prev)})` : ""}</p>
+              <p className="tile-foot">Coût par ETP-mois · N-1 : {costText(costPrev)}</p>
+              <p className="tile-foot">Écart au budget : réel courant sur les mois affichés face au dernier budget de l'année. Atterrissage : année complète du dernier scénario figé, avec le réel conservé dans sa base.</p>
+              {!nonRecurring?.count && <p className="tile-foot">Aucun élément non récurrent identifié sur la période : cela ne prouve pas son absence.</p>}
+            </div>
+          </SyntheseDisclosure>
+
+          <SyntheseDisclosure summary={<span>Données et sources<small>Définitions, provenance et limites de lecture</small></span>} className="ms-synthese-sources" id="ms-sources" testid="ms-synthese-sources-details">
+            {sourceDetails}
+          <div className="ms-synthese-qualifiers">
+            <NdLines lines={[...tileNd, ...(nonRecurring?.count && nonRecurringAmount === null ? nonRecurring.reasons : [])]} testid="ms-tiles-nd" />
             {ctx.etpQualifiers.length > 0 && (
               <p className="tile-foot ms-note" data-testid="ms-etp-qualifiers">
                 Coût par ETP-mois — ETP : {ctx.etpQualifiers.join(" ; ")}.
               </p>
             )}
-            {cur.kind === "value" && <Composition brut={cur.brut} cotisations={cur.cotisations} />}
-          </section>
-
+          </div>
+          </SyntheseDisclosure>
           {showGraph && (
+            <SyntheseDisclosure summary="Graphiques détaillés" testid="ms-synthese-graphs-details" initiallyOpen={aff === "graphique"}>
             <section className="panel" data-testid="ms-graphs">
-              <PanelHead title="Graphiques" slug={slug} term={MASSE_TERMS.graphiques} />
+              <PanelHead title="Décomposer la masse salariale" slug={slug} term={MASSE_TERMS.graphiques} tools={<a className="btn small" href={href({ v: "&vue=fixe-variable" })}>Fixe & variable</a>} />
               <div className="ms-charts">
-                <div className="ms-chart wide">
-                  <TrendChart rows={cur.months} previous={prev.months} lines={ndList} />
-                </div>
                 <div className="ms-chart wide">
                   {ctx.service.axis && serviceRows.length > 0 ? (
                     <div className="ms-charts-split" data-testid="ms-by-service">
@@ -409,7 +523,12 @@ export default async function MasseSalarialePage({ params, searchParams }: { par
               {!showTable && <NdLines lines={[...ndList, ...svcNdList]} testid="ms-graph-nd-reasons" />}
               <GraphFoot aff={aff} tableHref={tableHref} />
             </section>
+            </SyntheseDisclosure>
           )}
+
+          <SyntheseDisclosure summary="Éléments non récurrents du réel" testid="ms-synthese-actual-details">
+            {nonRecurringDetails}
+          </SyntheseDisclosure>
 
           {unclassified.size > 0 && (
             <p className="notice" data-testid="ms-unclassified">
@@ -419,7 +538,7 @@ export default async function MasseSalarialePage({ params, searchParams }: { par
           )}
 
           {showTable && (
-            <>
+            <SyntheseDisclosure summary="Tableaux et détail par compte" id="ms-tables" testid="ms-synthese-tables-details" initiallyOpen={aff === "tableau" || detail !== null}>
               <section className="panel" data-testid="ms-services">
                 <PanelHead
                   title="Services"
@@ -669,10 +788,10 @@ export default async function MasseSalarialePage({ params, searchParams }: { par
                   )}
                 </section>
               )}
-            </>
+            </SyntheseDisclosure>
           )}
         </>
       )}
-    </></MoneyText>
+    </div></MoneyText>
   );
 }

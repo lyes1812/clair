@@ -1,5 +1,5 @@
 import { toCents } from "@/lib/money";
-import { type FetchLike, ProviderError, requestJson, withRateLimitRetry, defaultSleep } from "../http";
+import { type FetchLike, ProviderError, requestJson, requestPdf, withRateLimitRetry, defaultSleep } from "../http";
 import { isIsoDate, isMonth, monthBounds } from "../months";
 import type { CollectionOutcome, ProviderReadResult, SourceRecordInput } from "../types";
 
@@ -20,6 +20,17 @@ export const PAYFIT_SCOPES = {
   time: "time:read",
   accounting: "accounting:read",
 } as const;
+
+// Champs complémentaires documentés dans le schéma officiel Partner API :
+// https://developers.payfit.io/openapi/partner-api.json (collaborators / contracts-fr).
+// Aucun droit supplémentaire par rapport à la lecture des collections existantes.
+export type PayFitInsightField = "birthDate" | "gender" | "probationEndDate" | "motifRuptureDeContratDsn" | "statutConventionnelDsn" | "idcc";
+export type PayFitGender = "male" | "female" | "other";
+const GENDERS = new Set(["male", "female", "other"]);
+const CONVENTIONAL_STATUSES = new Set(["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]);
+const CONTRACT_END_REASONS = new Set([
+  "011", "012", "014", "015", "020", "025", "026", "031", "032", "033", "034", "035", "036", "037", "038", "039", "040", "043", "058", "059", "065", "066", "070", "071", "081", "082", "083", "084", "085", "086", "087", "088", "089", "091", "092", "093", "094", "095", "096", "097", "098", "099", "100", "110", "111", "112", "113", "114", "115", "116", "998", "999",
+]);
 
 const WORKING_TIME_MODALITIES = new Set([
   "standard",
@@ -78,6 +89,17 @@ function oneOf(v: unknown, allowed: Set<string>, where: string): string | null {
   if (v === null || v === undefined) return null;
   if (typeof v !== "string" || !allowed.has(v)) fail(where);
   return v;
+}
+
+// Une anomalie d'un complément facultatif n'invalide pas la lecture de paie.
+// Seul le nom du champ est conservé comme constat ; jamais sa valeur brute.
+function insight<T>(field: PayFitInsightField, issues: PayFitInsightField[], read: () => T): T | null {
+  try { return read(); }
+  catch (error) {
+    if (!(error instanceof ProviderError) || error.code !== "invalid_response") throw error;
+    issues.push(field);
+    return null;
+  }
 }
 
 export type PayFitClientOptions = {
@@ -175,7 +197,16 @@ export function createPayFitClient(apiKey: string, opts: PayFitClientOptions = {
   // GET d'un chemin de l'API, construit côté serveur (jamais depuis une donnée reçue).
   const get = (path: string) => call(`${apiBase}${path}`);
 
-  return { introspect, company, paginate, get, callCount: () => calls };
+  const pdf = (path: string) => withRateLimitRetry(async () => {
+    // Chemin de bulletin exclusivement construit par payslips.ts ; aucune URL reçue du fournisseur.
+    if (!/^\/companies\/[A-Za-z0-9_-]+\/collaborators\/[A-Za-z0-9_-]+\/contracts\/[A-Za-z0-9_-]+\/payslips\/[A-Za-z0-9_-]+$/.test(path)) throw new ProviderError("invalid_response", "chemin de bulletin");
+    const wait = last + minInterval - Date.now();
+    if (wait > 0) await sleep(wait);
+    last = Date.now(); calls += 1;
+    return requestPdf(fetchImpl, `${apiBase}${path}`, { headers: auth });
+  }, { sleep });
+
+  return { introspect, company, paginate, get, pdf, callCount: () => calls };
 }
 
 export type PayFitClient = ReturnType<typeof createPayFitClient>;
@@ -184,6 +215,9 @@ export type PayFitClient = ReturnType<typeof createPayFitClient>;
 
 export function normalizeCollaborator(row: Obj): SourceRecordInput {
   const key = id(row.id, "collaborator.id");
+  const insightIssues: PayFitInsightField[] = [];
+  const birthDate = insight("birthDate", insightIssues, () => date(row.birthDate, "collaborator.birthDate"));
+  const gender = insight("gender", insightIssues, () => oneOf(row.gender, GENDERS, "collaborator.gender")) as PayFitGender | null;
   return {
     collection: "collaborators",
     key,
@@ -194,6 +228,9 @@ export function normalizeCollaborator(row: Obj): SourceRecordInput {
       lastName: str(row.lastName, "collaborator.lastName"),
       employeeNumber: str(row.matricule, "collaborator.matricule", { max: 128 }),
       teamName: str(row.teamName, "collaborator.teamName"),
+      birthDate,
+      gender,
+      insightIssues,
     },
   };
 }
@@ -205,6 +242,12 @@ export function normalizeContract(row: Obj, withTimeInformation: boolean): Sourc
   if (startDate && endDate && startDate > endDate) fail("contract: fin avant début");
   const nature = row.natureContratDsn;
   if (nature !== null && nature !== undefined && (typeof nature !== "string" || !/^\d{2}$/.test(nature))) fail("contract.natureContratDsn");
+  const insightIssues: PayFitInsightField[] = [];
+  const probationEndDate = insight("probationEndDate", insightIssues, () => date(row.probationEndDate, "contract.probationEndDate"));
+  const motifRuptureDeContratDsn = insight("motifRuptureDeContratDsn", insightIssues, () => oneOf(row.motifRuptureDeContratDsn, CONTRACT_END_REASONS, "contract.motifRuptureDeContratDsn"));
+  const statutConventionnelDsn = insight("statutConventionnelDsn", insightIssues, () => oneOf(row.statutConventionnelDsn, CONVENTIONAL_STATUSES, "contract.statutConventionnelDsn"));
+  // Le schéma officiel est string|null, sans format de quatre chiffres imposé.
+  const idcc = insight("idcc", insightIssues, () => str(row.idcc, "contract.idcc", { max: 80 }));
   return {
     collection: "contracts",
     key,
@@ -221,6 +264,11 @@ export function normalizeContract(row: Obj, withTimeInformation: boolean): Sourc
       isFullTime: withTimeInformation ? bool(row.isFullTime, "contract.isFullTime") : null,
       workingTimeModality: withTimeInformation ? oneOf(row.workingTimeModality, WORKING_TIME_MODALITIES, "contract.workingTimeModality") : null,
       executive: bool(row.estCadreDirigeant, "contract.estCadreDirigeant"),
+      probationEndDate,
+      motifRuptureDeContratDsn,
+      statutConventionnelDsn,
+      idcc,
+      insightIssues,
       timeInformation: withTimeInformation ? "read" : "scope-missing",
     },
   };
@@ -327,9 +375,12 @@ export function normalizeLedger(body: unknown, month: string): { records: Source
 }
 
 // Lecture complète d'un périmètre : chaque collection est lue en entier ou signalée indisponible avec sa raison.
-export async function readPayFit(client: PayFitClient, months: string[]): Promise<ProviderReadResult & { company: PayFitCompany; scopes: string[] }> {
+export async function readPayFit(client: PayFitClient, months: string[], expectedCompanyId?: string | null): Promise<ProviderReadResult & { company: PayFitCompany; scopes: string[] }> {
   if (!months.every(isMonth)) throw new ProviderError("invalid_response", "périmètre de mois");
   const identity = await client.introspect();
+  if (expectedCompanyId !== undefined && identity.companyId !== expectedCompanyId) {
+    throw new ProviderError("invalid_response", "la clé PayFit appartient à une autre société");
+  }
   const company = await client.company(identity.companyId);
   const has = (s: string) => identity.scopes.includes(s);
   const records: SourceRecordInput[] = [

@@ -31,7 +31,7 @@ export const UNAVAILABLE_AXES: { label: string; reason: string }[] = [
   { label: "Métier", reason: "aucun métier dans les données PayFit lues ni dans la DSN" },
   { label: "Motif d'embauche", reason: "motif d'embauche absent des données lues" },
   { label: "Sexe", reason: "sexe absent du référentiel Collaborateurs lu" },
-  { label: "Société", reason: "une seule société (un SIREN) par espace : un seul groupe" },
+  { label: "Société", reason: "les données de cette vue portent sur la société sélectionnée dans la barre Société" },
 ];
 export type Measure = "etp" | "inscrit" | "entrees" | "sorties" | "masse";
 export const MEASURES: { key: Measure; label: string; unit: "etp" | "nombre" | "eur"; kind: string }[] = [

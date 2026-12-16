@@ -1,5 +1,6 @@
 "use server";
 import { redirect } from "next/navigation";
+import { companyAddress } from "@/lib/company-routing";
 import { revalidatePath } from "next/cache";
 import { ProviderError } from "@/lib/connectors/http";
 import { isMonth, monthRange } from "@/lib/connectors/months";
@@ -10,10 +11,16 @@ import { safeFilename } from "@/lib/connectors/files";
 import { importDsnFiles } from "@/lib/dsn/import";
 import { DSN_MAX_BYTES, DsnError } from "@/lib/dsn/parser";
 import { importFecFiles } from "@/lib/fec/import";
+import { importBankFiles } from "@/lib/bank/import";
+import { importAgedFiles } from "@/lib/aged/import";
+import { AGED_MAX_BYTES, AGED_MAX_FILES, AgedError } from "@/lib/aged/parser";
+import { BankError } from "@/lib/bank/model";
+import { BANK_MAX_BYTES, BANK_MAX_FILES } from "@/lib/bank/parser";
 import { ensureRhBuild } from "@/lib/rh/referential/store";
 import { FEC_MAX_BYTES, FecError } from "@/lib/fec/parser";
 import { chooseSourceMode, DOMAINS, isSourceMode, type SourceDomain } from "@/lib/sources";
 import { requireWorkspace } from "@/lib/workspace";
+import { startRcPayslipScan } from '@/lib/payroll/rc-payslips-store';
 
 export type FormState = { error?: string; ok?: string } | undefined;
 
@@ -68,7 +75,7 @@ export async function launchSync(slug: string, source: string, _prev: FormState,
   } catch (e) {
     return { error: e instanceof SyncError ? e.message : "Lecture impossible. Réessayez." };
   }
-  redirect(`/e/${slug}/donnees/synchro/${id}`);
+  redirect(companyAddress(`/e/${slug}/donnees/synchro/${id}`, workspace.company?.id));
 }
 
 export async function decideSync(slug: string, syncId: string, decision: "apply" | "discard"): Promise<FormState> {
@@ -93,12 +100,33 @@ export async function decideSync(slug: string, syncId: string, decision: "apply"
     }
   }
   revalidatePath(`/e/${slug}`, "layout");
+  if (decision === 'apply' && provider === 'payfit') {
+    const applied = await getSync(workspace.id, syncId);
+    const scope = (applied?.scope as { months?: string[] } | undefined)?.months;
+    if (scope?.length && scope.every(isMonth)) {
+      const sorted = [...scope].sort();
+      try { await startRcPayslipScan(workspace.id, session.user.id, sorted[0], sorted.at(-1)!); }
+      catch { rhNote += ' La lecture complémentaire des indemnités de RC peut être lancée dans Données › PayFit.'; }
+    }
+  }
   return { ok: decision === "apply" ? `Synchronisation appliquée : c'est désormais la source active.${rhNote}` : "Aperçu abandonné." };
 }
 
 const UPLOAD_KINDS = {
   dsn: { maxFiles: 24, maxBytes: DSN_MAX_BYTES, maxLabel: "4 Mo", run: importDsnFiles, isError: (e: unknown) => e instanceof DsnError },
   fec: { maxFiles: 6, maxBytes: FEC_MAX_BYTES, maxLabel: "32 Mo", run: importFecFiles, isError: (e: unknown) => e instanceof FecError },
+  // Relevés : l'IBAN saisi n'est utilisé que pour les CSV, qui ne le portent pas.
+  bank: {
+    maxFiles: BANK_MAX_FILES, maxBytes: BANK_MAX_BYTES, maxLabel: "10 Mo",
+    run: (workspaceId: string, uploads: { filename: string; bytes: Uint8Array }[], actor: string, form: FormData) => importBankFiles(workspaceId, uploads, actor, { csvIban: String(form.get("iban") ?? "") }),
+    isError: (e: unknown) => e instanceof BankError,
+  },
+  // Balance âgée : la date d'arrêté est saisie au dépôt.
+  aged: {
+    maxFiles: AGED_MAX_FILES, maxBytes: AGED_MAX_BYTES, maxLabel: "10 Mo",
+    run: (workspaceId: string, uploads: { filename: string; bytes: Uint8Array }[], actor: string, form: FormData) => importAgedFiles(workspaceId, uploads, actor, { asOf: String(form.get("asOf") ?? "") }),
+    isError: (e: unknown) => e instanceof AgedError,
+  },
 } as const;
 
 export async function uploadFiles(slug: string, kind: keyof typeof UPLOAD_KINDS, _prev: FormState, formData: FormData): Promise<FormState> {
@@ -115,11 +143,11 @@ export async function uploadFiles(slug: string, kind: keyof typeof UPLOAD_KINDS,
   }
   let id: string;
   try {
-    id = await rules.run(workspace.id, uploads, session.user.id);
+    id = await rules.run(workspace.id, uploads, session.user.id, formData);
   } catch (e) {
     return { error: rules.isError(e) ? (e as Error).message : "Dépôt impossible. Réessayez." };
   }
-  redirect(`/e/${slug}/donnees/synchro/${id}`);
+  redirect(companyAddress(`/e/${slug}/donnees/synchro/${id}`, workspace.company?.id));
 }
 
 export async function chooseSource(slug: string, domain: string, formData: FormData): Promise<void> {

@@ -11,13 +11,14 @@ import { ModelTable } from "./atomes/ModelTable";
 import { NdNote } from "./atomes/NdNote";
 import { Tuiles } from "./atomes/Tuile";
 import type { CroiseeContext } from "./context";
+import CroiseeComplementPanel from "./CroiseeComplementPanel";
 
 // Chapitre 07 · Paie & comptabilité. Le composant prend le modèle du chapitre (paieComptaModel : lecture par les mêmes fonctions que
 // l'onglet Paie & comptabilité de la Masse salariale, puis fonction pure buildPaieCompta), calculé une fois par requête et partagé
 // avec les exports, et le rend : cartes, blocs (graphiques suivis de leur tableau exact), blocs « Prévu » avec leur raison, limites.
 export default async function ChPaieCompta({ ctx }: { ctx: CroiseeContext }) {
   const model = await paieComptaModel(ctx);
-  return <PaieComptaChapter model={model} slug={ctx.slug} affichage={ctx.affichage} tableauHref={ctx.href({ affichage: "tableau" })} />;
+  return <><PaieComptaChapter model={model} slug={ctx.slug} affichage={ctx.affichage} tableauHref={ctx.href({ affichage: "tableau" })} /><CroiseeComplementPanel ctx={ctx} /></>;
 }
 
 // Rendu synchrone du modèle (testé tel quel). « Graphiques » : cartes et blocs à graphique, chaque graphique avec un lien vers son
@@ -34,22 +35,6 @@ export function PaieComptaChapter({ model, slug, affichage, tableauHref }: { mod
       {shown.map((b) => (
         <Block key={b.id} b={b} model={model} slug={slug} affichage={affichage} tableauHref={tableauHref} />
       ))}
-      {affichage !== "graphique" && model.prevu.length > 0 && (
-        <section className="panel cx-paie-block cx-paie-prevu" id="cx-paie-compta-prevu" aria-labelledby="cx-paie-compta-prevu-titre" data-testid="cx-paie-compta-prevu">
-          <h3 id="cx-paie-compta-prevu-titre" className="cx-paie-title">
-            Non disponibles dans cette version
-            <GlossaryLink slug={slug} term={CROISEE_TERMS.prevu} label="Prévu" />
-          </h3>
-          <ul className="cx-paie-prevu-list">
-            {model.prevu.map((x) => (
-              <li key={x.id} data-testid={`cx-prevu-${x.id}`}>
-                <span className="tag">Prévu</span> <strong>{x.label}</strong> — {x.reason}
-                <GlossaryLink slug={slug} term={x.term} label={x.label} />
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
       {model.limits.length > 0 && (
         <section className="cx-paie-limits" id="cx-paie-compta-limites" data-testid="cx-paie-compta-limites" aria-label="Limites de la lecture">
           <h3 className="cx-paie-limits-title">Limites de la lecture</h3>

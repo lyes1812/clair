@@ -10,6 +10,8 @@ import { project } from "@/lib/budget/engine";
 import type { BaseSnapshot, Conventions, Hypothesis } from "@/lib/budget/types";
 import { monthRange } from "@/lib/connectors/months";
 import type { JournalInput, LedgerLine, MonthPayroll } from "@/lib/payroll/engine";
+import type { ActualEvent } from "@/lib/payroll/non-recurring";
+import type { RcPayslipScan } from "@/lib/payroll/rc-payslips";
 import { DEFAULT_PREFIXES } from "@/lib/payroll/grid";
 import { etpMonthEnd } from "@/lib/rh/kpi/etp";
 import type { Delta } from "@/lib/rh/kpi/types";
@@ -50,8 +52,15 @@ const state = vi.hoisted(() => ({
   full: null as unknown,
   budgets: [] as unknown[],
   fail: null as string | null,
+  actualEvents: [] as ActualEvent[],
+  rcScan: null as RcPayslipScan | null,
 }));
 vi.mock("@/lib/payroll/context", () => ({ loadPayrollContext: async () => state.ctx }));
+vi.mock("@/lib/payroll/rc-payslips-store", () => ({ getRcPayslipScan: async () => state.rcScan }));
+vi.mock("@/lib/payroll/non-recurring-store", () => ({
+  ActualEventError: class extends Error {},
+  listActualEvents: async () => state.actualEvents,
+}));
 vi.mock("@/lib/budget/store", async (orig) => {
   const real = await orig<typeof import("@/lib/budget/store")>();
   return {
@@ -316,7 +325,17 @@ function find(node: unknown, pred: (el: ReactElement) => boolean): ReactElement 
   if (pred(node)) return node;
   return find((node.props as { children?: unknown }).children, pred);
 }
-const reset = () => Object.assign(state, { ctx: makeCtx(), scenarios: [], full: null, budgets: [], fail: null });
+const reset = () => Object.assign(state, { ctx: makeCtx(), scenarios: [], full: null, budgets: [], fail: null, actualEvents: [], rcScan: null });
+const nonRecurringSummary = (html: string) => {
+  const index = html.indexOf('data-testid="sy-non-recurring-summary"');
+  expect(index).toBeGreaterThanOrEqual(0);
+  const stack: string[] = [];
+  for (const match of html.slice(0, index).matchAll(/<details\b[^>]*>|<\/details>/g)) {
+    if (match[0] === "</details>") stack.pop(); else stack.push(match[0]);
+  }
+  expect(stack).toEqual([]);
+  return html.slice(html.lastIndexOf("<section", index), html.indexOf("</section>", index) + "</section>".length);
+};
 
 describe("page : janvier à mars 2026 face à janvier à mars 2025", () => {
   it("indicateurs RH (ETP 5,10 / 6,10 / 6,10 ; N-1 4,80) et masse chargée (12 600,00 € face à 11 340,00 €)", async () => {
@@ -362,6 +381,83 @@ describe("page : janvier à mars 2026 face à janvier à mars 2025", () => {
     expect(t).toContain("Période 12 600 € 11 340 €");
     expect(text(/data-testid="sy-table-etp"[\s\S]*?<\/details>/.exec(html)![0])).toContain("janvier 2026 5,10 4,80 février 2026 6,10 4,80 mars 2026 6,10 4,80");
   });
+  it("graphique : les éléments identifiés sont un « dont », les deux années restent inchangées et un montant absent reste n.d.", async () => {
+    reset();
+    const syncId = "11111111-1111-4111-8111-111111111111";
+    state.ctx = { ...makeCtx(), read: { syncId, months: journal.months, startedAt: new Date("2026-10-01T08:00:00Z") } };
+    state.actualEvents = [
+      { id: "22222222-2222-4222-8222-222222222222", syncId, month: "2026-01", kind: "autre", chargedCents: 10000, contractKeys: [], note: "CONFIDENTIEL ne pas exposer" },
+      { id: "33333333-3333-4333-8333-333333333333", syncId, month: "2026-02", kind: "rupture-conventionnelle", chargedCents: null, contractKeys: [], note: "AUTRE NOTE PRIVEE" },
+    ];
+    const { el, html } = await render({ annee: "2026", de: "01", a: "03" });
+    const chart = find(el, (node) => (node.props as { testid?: string }).testid === "sy-chart-masse")!;
+    const props = chart.props as { mode: string; series: { name: string; values: (number | null)[] }[] };
+    expect(props.mode).toBe("grouped");
+    expect(props.series.map((s) => s.values)).toEqual([[420000, 420000, 420000], [378000, 378000, 378000], [10000, null, 0]]);
+    expect(props.series[2].name).toBe("Dont non récurrents identifiés 2026");
+    expect(tile(html, "masse").raw).toContain('data-money-cents="1260000"');
+    expect(text(html)).toContain("Ruptures conventionnelles");
+    expect(text(html)).toContain("Montant chargé non saisi");
+    expect(text(html)).toContain("déjà compris dans la masse salariale réelle");
+    expect(html).not.toMatch(/CONFIDENTIEL|AUTRE NOTE PRIVEE/);
+    expect(html).toContain('href="/e/demo/studio-rh/masse-salariale?annee=2026&amp;de=01&amp;a=03#actual-non-recurring"');
+    expect(text(/data-testid="sy-table-masse"[\s\S]*?<\/details>/.exec(html)![0])).toContain("Période 12 600 € 11 340 € n.d.");
+  });
+  it("l’accueil expose l’indemnité RC du bulletin séparément de sa masse chargée inchangée", async () => {
+    reset();
+    const syncId = "11111111-1111-4111-8111-111111111111";
+    state.ctx = { ...makeCtx(), source: "payfit", read: { syncId, months: journal.months, startedAt: new Date("2026-02-01T08:00:00Z") } };
+    state.actualEvents = [{ id: "33333333-3333-4333-8333-333333333333", syncId, month: "2026-01", kind: "rupture-conventionnelle", chargedCents: null, contractKeys: ["payfit:CONTRAT_RC_PRIVE_FICTIF"], note: "JUSTIFICATIF_RC_PRIVE_FICTIF" }];
+    state.rcScan = { version: 1, id: "22222222-2222-4222-8222-222222222222", payrollSyncId: syncId, companyId: "SOCIETE_FICTIVE", from: "2026-01", to: "2026-01", status: "complete", startedAt: "2026-02-01T08:00:00.000Z", finishedAt: "2026-02-01T08:01:00.000Z", closedMonths: ["2026-01"], unavailableMonths: [], totalCollaborators: 1, completedCollaborators: 1, checkedPayslips: 1, issues: [], records: [{ month: "2026-01", collaboratorId: "COLLAB_RC_PRIVE_FICTIF", contractId: "CONTRAT_RC_PRIVE_FICTIF", payslipId: "PDF_RC_PRIVE_FICTIF", pdfHash: "a".repeat(64), parserVersion: "rc-fictif-v1", status: "identified", code: "identified", indemnityCents: 98765, components: [{ label: "Indemnité de rupture conventionnelle", amountCents: 98765, page: 1, line: 8 }] }] };
+    const { html } = await render({ annee: "2026", de: "01", a: "01" });
+    const summary = /data-testid="sy-non-recurring-summary"[\s\S]*?<\/section>/.exec(html)![0];
+    expect(summary).toContain('data-money-cents="98765"'); expect(summary).toContain("Indemnité RC · bulletin");
+    expect(summary).toContain("Coût chargé RC"); expect(summary).toContain("Coût chargé à vérifier"); expect(summary).toContain("1 élément identifié");
+    expect(tile(html, "masse").raw).toContain('data-money-cents="420000"');
+    expect(html).not.toMatch(/COLLAB_RC_PRIVE|CONTRAT_RC_PRIVE|PDF_RC_PRIVE|JUSTIFICATIF_RC_PRIVE/);
+  });
+  it("le résumé visible expose RC sans montant et tuilage chiffré sans transmettre leurs sources individuelles", async () => {
+    reset();
+    const syncId = "11111111-1111-4111-8111-111111111111";
+    state.ctx = { ...makeCtx(), read: { syncId, months: journal.months, startedAt: new Date("2026-10-01T08:00:00Z") } };
+    state.actualEvents = [
+      { id: "22222222-2222-4222-8222-222222222222", syncId, month: "2026-01", kind: "tuilage", chargedCents: 12345, contractKeys: ["ENTRANT_PRIVE_FICTIF", "SORTANT_PRIVE_FICTIF"], note: "SOURCE_TUILAGE_PRIVEE_FICTIVE" },
+      { id: "33333333-3333-4333-8333-333333333333", syncId, month: "2026-02", kind: "rupture-conventionnelle", chargedCents: null, contractKeys: [], note: "SOURCE_RC_PRIVEE_FICTIVE" },
+    ];
+    const { html } = await render({ annee: "2026", de: "01", a: "03" });
+    const summary = nonRecurringSummary(html);
+    expect(summary).toContain('data-money-cents="12345"');
+    expect(summary).toContain("Montant à renseigner");
+    expect(summary).toContain('data-testid="sy-non-recurring-summary-rupture-conventionnelle"');
+    expect(summary).toContain('data-testid="sy-non-recurring-summary-tuilage"');
+    expect(summary).toContain('href="/e/demo/studio-rh/masse-salariale?annee=2026&amp;de=01&amp;a=03#actual-non-recurring"');
+    for (const secret of ["ENTRANT_PRIVE_FICTIF", "SORTANT_PRIVE_FICTIF", "SOURCE_TUILAGE_PRIVEE_FICTIVE", "SOURCE_RC_PRIVEE_FICTIVE"]) expect(html).not.toContain(secret);
+  });
+  it("les catégories restent présentes sans identification ; une ancienne lecture reste signalée sans montant repris", async () => {
+    reset();
+    const syncId = "11111111-1111-4111-8111-111111111111";
+    state.ctx = { ...makeCtx(), read: { syncId, months: journal.months, startedAt: new Date("2026-10-01T08:00:00Z") } };
+    const empty = nonRecurringSummary((await render({ annee: "2026", de: "01", a: "03" })).html);
+    for (const label of ["Licenciements", "Ruptures conventionnelles", "Tuilages passés", "Autres éléments non récurrents"]) expect(empty).toContain(label);
+    expect(empty.match(/>Aucun élément identifié</g)).toHaveLength(4);
+    expect(empty).not.toContain('data-money-cents="0"');
+    state.actualEvents = [{ id: "22222222-2222-4222-8222-222222222222", syncId: "44444444-4444-4444-8444-444444444444", month: "2026-01", kind: "tuilage", chargedCents: 98765, contractKeys: ["entrant-fictif", "sortant-fictif"], note: "Source fictive" }];
+    const stale = nonRecurringSummary((await render({ annee: "2026", de: "01", a: "03" })).html);
+    expect(stale).toContain("Lecture à vérifier");
+    expect(stale).toContain("n.d.");
+    expect(stale).not.toContain('data-money-cents="98765"');
+  });
+  it("le résumé non récurrent reste visible lorsque le graphique de masse est indisponible", async () => {
+    reset();
+    state.ctx = makeCtx({ journal: null });
+    const { html } = await render({ annee: "2026", de: "01", a: "03" });
+    expect(html).not.toContain('data-testid="sy-chart-masse"');
+    const summary = nonRecurringSummary(html);
+    expect(summary).toContain("Lecture indisponible");
+    expect(summary).toContain("Ruptures conventionnelles");
+    expect(summary).toContain("Tuilages passés");
+    expect(summary).not.toContain('data-money-cents="0"');
+  });
   it("chaque graphique renvoie au glossaire (graphique et tableau exact) ; la clé « n.d. » aussi quand un mois est n.d.", async () => {
     reset();
     const ok = await render({ annee: "2026", de: "01", a: "03" });
@@ -382,15 +478,27 @@ describe("page : référence de l'année civile 2025 et période par défaut (va
     reset();
     const y = await render({ annee: "2025", de: "01", a: "12" });
     expect(tile(y.html, "etp-moyen").text).toContain("5,40");
-    expect(tile(y.html, "turnover").text).toContain("12 mois glissants à fin décembre 2025 14,81 %");
+    expect(tile(y.html, "turnover").text).toContain("12 mois glissants à fin décembre 2025");
+    expect(tile(y.html, "turnover").text).toContain("14,81 %");
     reset();
     const d = await render();
     expect(text(d.html)).toContain("janvier → septembre 2026 · N-1 : janvier → septembre 2025");
-    expect(tile(d.html, "turnover").text).toContain("12 mois glissants à fin septembre 2026 14,46 %");
+    expect(tile(d.html, "turnover").text).toContain("12 mois glissants à fin septembre 2026");
+    expect(tile(d.html, "turnover").text).toContain("14,46 %");
     expect(tile(d.html, "etp-fin").text).toContain("6,10");
     // Journal de paie absent d'avril à septembre : la masse chargée de la période est n.d., avec les mois en cause.
     expect(tile(d.html, "masse").text).toContain("n.d.");
     expect(tile(d.html, "masse").text).toContain("2026-04");
+  });
+  it("la carte de turnover nomme sa cohorte CDI et conserve les autres indicateurs", async () => {
+    reset();
+    const before = await render();
+    state.ctx = makeCtx({ input: { ...dsn, params: { ...dsn.params, turnoverNatures: ["01", "07"] } } });
+    const after = await render();
+    expect(tile(after.html, "turnover").text).toContain("Population : CDI, CDI intermittent");
+    expect(tile(after.html, "turnover").text).toContain("12 mois glissants à fin septembre 2026");
+    for (const id of ["effectif", "etp-fin", "etp-moyen", "absenteisme"]) expect(tile(after.html, id).text).toBe(tile(before.html, id).text);
+    reset();
   });
   it("paramètre invalide : valeur par défaut et avis court", async () => {
     reset();
@@ -522,6 +630,18 @@ describe("page : atterrissage du dernier scénario face au budget saisi", () => 
     arm([budget("Ancien", 700000, "2026-01-07T08:00:00Z"), budget("Révision d'octobre", 900000, "2026-10-07T08:00:00Z")]);
     const { html } = await render({ annee: "2026", de: "01", a: "03" });
     expect(tile(html, "atterrissage").text).toContain("Budget saisi « Révision d'octobre » : 108 000 € ? Écart : −13 050 €");
+  });
+  it('ignore le brouillon le plus récent et garde la référence figée et sa période visibles',async()=>{
+    arm([budget('Budget fictif retenu',800000,'2026-10-07T08:00:00Z')]);
+    state.scenarios=[{scenario:{...scenario,id:'55555555-5555-4555-8555-555555555555',name:'Brouillon fictif récent',status:'brouillon',createdAt:new Date('2026-11-10')}},...state.scenarios];
+    const {html}=await render({annee:'2026',de:'01',a:'03'});
+    const t=tile(html,'atterrissage');
+    expect(t.text).toContain('Scénario « Budget 2026 »');
+    expect(t.raw).not.toContain('Brouillon fictif récent');
+    expect(t.raw).toContain('scenario=11111111-1111-4111-8111-111111111111');
+    expect(t.text).toContain('Année 2026 · scénario figé');
+    expect(t.text).toContain('base de septembre 2026');
+    expect(t.text).toContain('lecture du 05/10/2026');
   });
   it("sans budget saisi pour l'année : atterrissage affiché, budget n.d. avec sa raison", async () => {
     arm([]);

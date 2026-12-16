@@ -10,13 +10,14 @@ import { ModelTable } from "./atomes/ModelTable";
 import { NdNote } from "./atomes/NdNote";
 import { Tuiles } from "./atomes/Tuile";
 import type { CroiseeContext } from "./context";
+import CroiseeComplementPanel from "./CroiseeComplementPanel";
 
 // Chapitre 06 · Budget & prévisions : réalisé, budget saisi et écart sur la période ; douze mois du scénario retenu face au réalisé et
 // au budget (comme Hypothèses › Résultat › Comparaison) ; atterrissage et atterrissage retraité ; écart lié aux contrats observés ;
 // blocs « Prévu ». Aucun calcul ici : le modèle vient de budgetModel, calculé une fois par requête et repris tel quel par les exports.
 export default async function ChBudget({ ctx }: { ctx: CroiseeContext }) {
   const model = await budgetModel(ctx);
-  return <BlocksChapter model={model} slug={ctx.slug} affichage={ctx.affichage} tableauHref={ctx.href({ affichage: "tableau" })} />;
+  return <><BlocksChapter model={model} slug={ctx.slug} affichage={ctx.affichage} tableauHref={ctx.href({ affichage: "tableau" })} /><CroiseeComplementPanel ctx={ctx} /></>;
 }
 
 // --- Rendu commun aux chapitres 06 et 08 (repris par ChEffets) ---------------------------------------------------------------------
@@ -50,7 +51,6 @@ export function BlocksChapter({ model, slug, affichage, tableauHref }: { model: 
         {model.blocks.map((b) => (
           <Block key={b.id} b={b} model={model} slug={slug} affichage={affichage} tableauHref={tableauHref} />
         ))}
-        <PrevuBlock chapter={chapter} items={model.prevu} slug={slug} />
         <Limits chapter={chapter} limits={model.limits} />
       </div>
     </MoneyText>

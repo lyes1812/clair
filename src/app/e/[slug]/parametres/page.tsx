@@ -35,6 +35,9 @@ import { NavDisclosure } from "./NavDisclosure";
 import { CROISEE_KEYS, croiseeSettingReason, getCroiseeSettings, LIBELLE_MAX, SEUILS_MAX, settingValue, type CroiseeSettingKey } from "@/lib/croisee-settings";
 import { CROISEE_TERMS } from "@/lib/glossary/croisee";
 import { CroiseeForm, type CroiseeOrigin } from "./CroiseeForm";
+import { CounterUnitForm } from "./CounterUnitForm";
+import { loadCounterUnits } from "@/lib/payroll/counter-unit-settings-store";
+import type { CounterUnitsDocument } from "@/lib/payroll/counter-unit-settings";
 
 export const dynamic = "force-dynamic";
 
@@ -65,7 +68,7 @@ export default async function ParametresPage({ params }: { params: Promise<{ slu
   const cardNote = (keys: KpiSettingKey[]) => defaultsNote(keys.map((k) => kinds[k]), KPI_DEFAULTS_VALIDATED_ON);
   const notes = {
     etp: cardNote(["fullTimeIsOne", "capAtOne", "forfaitJoursIsOne", "etpDecimals"]),
-    turnover: cardNote(["turnoverFormula", "neutralizeContinuity", "excludedExitNatures"]),
+    turnover: cardNote(["turnoverNatures", "turnoverFormula", "neutralizeContinuity", "excludedExitNatures"]),
     absence: cardNote(["absenceTypes", "absenceStatuses", "dayBasis"]),
   };
   const updatedAt = (key: string) =>
@@ -81,6 +84,10 @@ export default async function ParametresPage({ params }: { params: Promise<{ slu
   // Masse salariale croisée : quatre réglages sans valeur par défaut ; défini (avec sa date), illisible, ou non défini (rien
   // d'enregistré, ou liste de seuils vide).
   const croisee = await getCroiseeSettings(workspace.id);
+  let counterUnits: CounterUnitsDocument | null = null;
+  let counterUnitsError: string | null = null;
+  try { counterUnits = await loadCounterUnits(workspace.id); }
+  catch { counterUnitsError = "Les confirmations d’unités sont indisponibles ou illisibles. Les informations conservées n’ont pas été remplacées."; }
   const croiseeOrigins = Object.fromEntries(
     (Object.keys(CROISEE_KEYS) as CroiseeSettingKey[]).map((k): [CroiseeSettingKey, CroiseeOrigin] => {
       const st = croisee[k];
@@ -112,6 +119,7 @@ export default async function ParametresPage({ params }: { params: Promise<{ slu
     { id: "kpi", label: "Définitions des KPI", state: kpi.invalid.length > 0 ? { text: "À corriger", tone: "failed" } : stateOf(kpiOrigins.includes("setting") ? "setting" : "default") },
     { id: "masse-salariale", label: "Masse salariale : grille de comptes", state: stateOf(payroll.origin) },
     { id: "croisee", label: "Masse salariale croisée", state: croiseeKinds.includes("invalid") ? { text: "À corriger", tone: "failed" } : croiseeKinds.includes("absent") ? { text: "À renseigner", tone: "preview" } : null },
+    { id: "unites-compteurs", label: "Unités des compteurs CP/RTT", state: counterUnitsError ? { text: "À vérifier", tone: "failed" } : counterUnits?.rules.some(rule => rule.active) ? null : { text: "Non confirmées", tone: "preview" } },
     { id: "projection", label: "Projection : conventions de calcul", state: projection ? null : { text: "À renseigner", tone: "failed" } },
   ];
   const navItem = (id: string) => nav.find((n) => n.id === id)!;
@@ -140,7 +148,7 @@ export default async function ParametresPage({ params }: { params: Promise<{ slu
   return (
     <>
       <PageHead kicker="Espace" title="Paramètres">
-        <p className="desc">Règles métier de l'espace.<GlossaryLink slug={slug} term={DONNEES_TERMS.origine} /></p>
+        <p className="desc">Règles métier de la société sélectionnée.<GlossaryLink slug={slug} term={DONNEES_TERMS.origine} /></p>
       </PageHead>
       {!isAdmin && <p className="notice" data-testid="pm-readonly">Lecture seule : réservé aux administrateurs.</p>}
 
@@ -189,6 +197,7 @@ export default async function ParametresPage({ params }: { params: Promise<{ slu
               kinds={kinds}
               notes={notes}
               natures={natureChoices().map((n) => ({ code: n.code, label: n.label }))}
+              headcountNatures={natures.codes}
               types={typeRows}
               readLabel={active ? `lecture du ${dateTimeFmt.format(active.startedAt)}` : null}
               statuses={[...ABSENCE_STATUSES].map((code) => ({ code, label: ABSENCE_STATUS_LABELS[code] ?? code }))}
@@ -253,6 +262,11 @@ export default async function ParametresPage({ params }: { params: Promise<{ slu
                 horizonEcheances: <GlossaryLink slug={slug} term={CROISEE_TERMS.echeancesContrat} />,
               }}
             />
+          </section>
+          <section className="panel pm-panel" id="unites-compteurs" data-testid="setting-counter-units">
+            <div className="pm-panel-head"><h3>Unités des compteurs CP/RTT</h3>{stateTag("unites-compteurs")}</div>
+            {counterUnitsError && <p className="notice" role="alert">{counterUnitsError}</p>}
+            {counterUnits && workspace.company && <CounterUnitForm slug={slug} companyId={workspace.company.id} companyName={workspace.company.name} document={counterUnits} disabled={!isAdmin} />}
           </section>
         </section>
 
