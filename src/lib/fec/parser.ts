@@ -44,7 +44,8 @@ export type FecLine = {
   label: string;
   debitCents: number;
   creditCents: number;
-  validationDate: string;
+  // ValidDate : null quand le champ est vide (exports Pennylane notamment) ; aucune date n'est déduite.
+  validationDate: string | null;
   // Lettrage (EcritureLet, DateLet) : null quand le champ est vide dans le fichier ; aucun lettrage n'est déduit.
   lettering: string | null;
   letteringDate: string | null;
@@ -187,10 +188,14 @@ export function parseFec(bytes: Uint8Array): FecParseResult {
   let lastDate: string | null = null;
   let previousValidation: string | null = null;
   let validationOrder = true;
+  let missingValidation = 0;
   for (const { entryKey, ...l } of pending) {
     if (brokenEntries.has(entryKey)) { excludedLines += 1; continue; }
-    if (previousValidation !== null && l.validationDate < previousValidation) validationOrder = false;
-    previousValidation = l.validationDate;
+    if (l.validationDate === null) missingValidation += 1;
+    else {
+      if (previousValidation !== null && l.validationDate < previousValidation) validationOrder = false;
+      previousValidation = l.validationDate;
+    }
     if (firstDate === null || l.entryDate < firstDate) firstDate = l.entryDate;
     if (lastDate === null || l.entryDate > lastDate) lastDate = l.entryDate;
     totalDebit += BigInt(l.debitCents);
@@ -205,6 +210,11 @@ export function parseFec(bytes: Uint8Array): FecParseResult {
   }
   if (lines.length === 0) throw new FecError("empty", "Aucune écriture lisible dans le fichier.");
   if (!validationOrder) warnings.add("Dates de validation non croissantes.");
+  if (missingValidation > 0) {
+    warnings.add(missingValidation === lines.length
+      ? "ValidDate vide sur toutes les lignes (la norme l'exige) : date de validation n.d."
+      : `ValidDate vide sur ${missingValidation} ligne(s) (la norme l'exige) : date de validation n.d. pour ces lignes.`);
+  }
   const unbalanced = [...entries.values()].filter((e) => e.diff !== 0n);
 
   return {
@@ -241,8 +251,9 @@ function readRow(v: string[], number: number, columns: number, montantSens: bool
   if (!/^\d{3}\S*$/.test(accountId)) throw new FecError("row", `Ligne ${number} : CompteNum invalide.`);
   const entryDate = isoDate(v[3].trim());
   const pieceDate = isoDate(v[9].trim());
-  const validationDate = isoDate(v[15].trim());
-  if (!entryDate || !pieceDate || !validationDate) throw new FecError("row", `Ligne ${number} : date invalide (AAAAMMJJ attendu).`);
+  // ValidDate vide : acceptée et signalée (n.d.) ; renseignée mais illisible : refusée comme les autres dates.
+  const validationDate = v[15].trim() === "" ? null : isoDate(v[15].trim());
+  if (!entryDate || !pieceDate || (v[15].trim() !== "" && !validationDate)) throw new FecError("row", `Ligne ${number} : date invalide (AAAAMMJJ attendu).`);
   const letteringDate = v[14].trim() === "" ? null : isoDate(v[14].trim());
   if (v[14].trim() !== "" && !letteringDate) throw new FecError("row", `Ligne ${number} : DateLet invalide.`);
   let debit: bigint;

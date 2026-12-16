@@ -101,6 +101,21 @@ describe("lettrage et tiers lus tels quels (Cap 13)", () => {
       ["F001", "Fournisseur fictif", "AA", "2026-02-20"],
     ]);
   });
+  it("ValidDate vide (export Pennylane) : ligne lue, date de validation n.d. et signalée", () => {
+    const noValid = (r: string) => r.split("\t").map((c, i) => (i === 15 ? "" : c)).join("\t");
+    const r = parseFec(bytes([header,
+      noValid(row("1", "607000", "", "", "100,00", "0,00", "", "")),
+      noValid(row("1", "401000", "F001", "Fournisseur fictif", "0,00", "100,00", "", "")),
+    ].join("\n")));
+    expect(r.lines.map((l) => l.validationDate)).toEqual([null, null]);
+    expect(r.rejectedRows).toEqual([]);
+    expect(r.balanced).toBe(true);
+    expect(r.warnings).toContain("ValidDate vide sur toutes les lignes (la norme l'exige) : date de validation n.d.");
+  });
+  it("ValidDate renseignée mais illisible : refus", () => {
+    const bad = row("1", "607000", "", "", "100,00", "0,00", "", "").replace("\t20260116\t", "\t2026-01-16\t");
+    expect(() => parseFec(bytes([header, bad].join("\n")))).toThrow(/date invalide/);
+  });
   it("une DateLet illisible est refusée", () => {
     expect(() => parseFec(bytes([header, row("1", "401000", "F001", "Fournisseur fictif", "0,00", "100,00", "AA", "2026-02-20")].join("\n")))).toThrow(FecError);
   });
