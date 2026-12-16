@@ -789,11 +789,11 @@ export function RevenueSynthesis({ p }: { p: FinanceViewProps }) {
           <a className="btn small" href={synthHref(p, { saison: null })} aria-current={!comparatif ? "page" : undefined}>Empilé par activité</a>
           <a className="btn small" href={synthHref(p, { saison: "comparatif" })} aria-current={comparatif ? "page" : undefined}>Comparatif mensuel</a>
         </nav> : null}</div>
-      {comparatif || !d ? <BarChart testid="synthesis-seasonality-chart" smooth label={`Chiffre d'affaires HT par mois, ${p.year}${c ? ` contre ${c.previousYear}` : ""}${pb ? " et budget" : ""}`} mode="grouped" height={340}
+      {comparatif || !d ? <BarChart testid="synthesis-seasonality-chart" smooth label={`Chiffre d'affaires HT par mois, ${p.year}${c ? ` contre ${c.previousYear}` : ""}${pb ? " et budget" : ""}`} mode="grouped" height={420}
           categories={abbr} categoryTitles={months.map(formatMonth)} unit="eur"
           series={[{ key: "current", name: `CA ${p.year}`, color: "var(--cat-credit)", values: months.map((m) => rep.ht.months[m]?.cents ?? null), reasons: months.map((m) => rep.ht.months[m]?.reason ?? null) }]}
           overlay={overlays(c ? months.map((m) => c.total.previous[m].cents) : null, pb ? months.map(budgetMonth) : null)} />
-        : <BarChart testid="synthesis-seasonality-chart" smooth stackTotals noSegmentLabels label="Chiffre d'affaires HT par mois et par catégorie, avec le budget et l'année précédente" mode="stacked" height={340}
+        : <BarChart testid="synthesis-seasonality-chart" smooth stackTotals noSegmentLabels label="Chiffre d'affaires HT par mois et par catégorie, avec le budget et l'année précédente" mode="stacked" height={420}
           categories={abbr} categoryTitles={months.map(formatMonth)} unit="eur"
           series={[...d.categories].filter((x) => x.count > 0).sort((a, b) => (b.total.cents ?? 0) - (a.total.cents ?? 0)).map((x) => ({ key: x.id, name: shortLabel(x.label), color: CAT_COLOR(x.id), values: months.map((m) => x.months[m]?.cents ?? null), reasons: months.map((m) => x.months[m]?.reason ?? null) }))}
           overlay={overlays(c ? months.map((m) => c.total.previous[m].cents) : null, pb ? months.map(budgetMonth) : null)} />}
