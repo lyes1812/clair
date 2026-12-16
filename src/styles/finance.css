@@ -315,7 +315,7 @@
 
 /* Synthèse du CA (16/12, demande de Lyes) : pleine largeur, cartes cerclées de noir, rangées alternées blanc / blanc-beige. */
 .main:has(.revenue-synthesis) { max-width: none; }
-.revenue-synthesis { --syn-beige: #FAF9F6; }
+.revenue-synthesis { --syn-beige: #F7F7F7; }
 .revenue-synthesis :is(.syn-card, .panel) { border: 1px solid #0F172A; }
 .revenue-synthesis .syn-kpis.inset .syn-card, .revenue-synthesis .syn-partner, .revenue-synthesis .syn-geo-boxes p { border: 0; }
 #synthese-executive > [data-testid="synthesis-categories"] > .syn-card,
@@ -329,3 +329,6 @@
 .revenue-synthesis .panel h2 { font-size: 1.15rem; }
 .revenue-synthesis .chart .tick { font-size: 12px; }
 .revenue-synthesis .chart .val { font-size: 12.5px; }
+/* Police Apple SF sur toute la page de la Synthèse, graphiques compris (16/12, demande de Lyes). */
+.finance-view:has(.revenue-synthesis) { --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", Helvetica, Arial, sans-serif; font-family: var(--font); }
+.finance-view:has(.revenue-synthesis) :is(h1, h2, h3, .syn-value) { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", Helvetica, Arial, sans-serif; }
