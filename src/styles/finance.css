@@ -308,3 +308,7 @@
 .revenue-synthesis .syn-table-panel .syn-section-head { padding: 14px 18px 10px; }
 .revenue-synthesis .syn-table-panel .syn-section-head h2 { padding: 0; }
 .revenue-synthesis [data-testid="synthesis-geo"] { align-content: start; align-self: start; }
+/* Cartes d'activité et vignettes : retour à la ligne plutôt que débordement sur un écran de portable. */
+.revenue-synthesis .syn-card-head { flex-wrap: wrap; row-gap: 4px; }
+.revenue-synthesis .syn-card-head dt { min-width: 0; }
+@media (max-width: 1600px) { .syn-kpis.six { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

@@ -42,18 +42,19 @@ export type SankeyProps = { testid: string; label: string; sources: (SankeyNode 
 // Flux à trois colonnes : sources (volume d'affaires, hors volume) → pôles → CA HT. L'épaisseur d'un flux est le CA HT du pôle.
 export function Sankey(p: SankeyProps) {
   const [ref, width] = useWidth(420);
-  const H = 240;
+  const H = 260;
   const W = Math.max(280, width);
-  const nodeW = 10, gap = 10, top = 22, bottom = 8;
+  const nodeW = 10, gap = 10, top = 34, bottom = 8, srcGap = 24;
   const total = p.poles.reduce((t, x) => t + x.value, 0);
-  const avail = H - top - bottom - gap * Math.max(0, p.poles.length - 1);
+  const avail = H - top - bottom - gap * Math.max(0, p.poles.length - 1) - srcGap * Math.max(0, new Set(p.poles.map((x) => x.from)).size - 1);
   const k = total > 0 ? avail / total : 0;
   const xs = [8, W / 2 - nodeW / 2, W - 8 - nodeW];
   let y = top;
   const poles = p.poles.map((x) => { const h = Math.max(2, x.value * k); const n = { ...x, y, h }; y += h + gap; return n; });
-  const srcTotals = p.sources.map((s) => poles.filter((x) => x.from === s.key));
+  const used = p.sources.filter((s) => poles.some((x) => x.from === s.key));
+  const srcTotals = used.map((s) => poles.filter((x) => x.from === s.key));
   let sy = top;
-  const sources = p.sources.map((s, i) => { const h = srcTotals[i].reduce((t, x) => t + x.h, 0) + gap * Math.max(0, srcTotals[i].length - 1); const n = { ...s, y: sy, h }; sy += h + gap; return n; });
+  const sources = used.map((s, i) => { const h = srcTotals[i].reduce((t, x) => t + x.h, 0) + gap * Math.max(0, srcTotals[i].length - 1); const n = { ...s, y: sy, h }; sy += h + srcGap; return n; });
   const tH = total * k;
   const ty = top + (H - top - bottom - tH) / 2;
   const band = (x0: number, y0: number, x1: number, y1: number, h: number) => { const mx = (x0 + x1) / 2; return `M ${x0} ${y0} C ${mx} ${y0} ${mx} ${y1} ${x1} ${y1} L ${x1} ${y1 + h} C ${mx} ${y1 + h} ${mx} ${y0 + h} ${x0} ${y0 + h} Z`; };
@@ -71,9 +72,9 @@ export function Sankey(p: SankeyProps) {
             {x.sub && x.h > 24 ? <text x={xs[1] + nodeW + 6} y={x.y + Math.min(x.h / 2, 14) + 13} className="tick" dominantBaseline="middle">{x.sub}</text> : null}
           </g>; })}
         {sources.map((s) => <g key={s.key}><rect x={xs[0]} y={s.y} width={nodeW} height={Math.max(2, s.h)} fill={s.color} rx={2} />
-          <text x={xs[0]} y={s.y - 6} className="tick">{s.name}{s.sub ? ` · ${s.sub}` : ""}</text></g>)}
+          <text x={xs[0] + 2} y={s.y - 6} className="tick">{s.name}{s.sub ? ` · ${s.sub}` : ""}</text></g>)}
         <rect x={xs[2]} y={ty} width={nodeW} height={tH} fill="#0F172A" rx={2} />
-        <text x={xs[2] + nodeW} y={ty - 6} textAnchor="end" className="tick">{p.target.name}{p.target.sub ? ` ${p.target.sub}` : ""}</text>
+        <text x={xs[2] + nodeW} y={Math.min(ty, top) - 20} textAnchor="end" className="tick">{p.target.name}{p.target.sub ? ` ${p.target.sub}` : ""}</text>
       </svg>
     </div>
   </figure>;
